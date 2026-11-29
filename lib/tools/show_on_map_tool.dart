@@ -15,7 +15,7 @@ class ShowOnMapTool extends BaseTool {
   String get name => 'show_on_map';
 
   @override
-  String get description => 'Show a named place on a map without navigating.';
+  String get description => 'Show a place on a map.';
 
   @override
   Map<String, dynamic> get parameters => const {

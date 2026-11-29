@@ -16,9 +16,7 @@ class GetWeatherTool extends BaseTool {
   String get name => 'get_weather';
 
   @override
-  String get description =>
-      'Get today\'s weather or a daily outlook for a place. If no place is '
-      'given, coarse device location is used.';
+  String get description => 'Weather for a place, today or a chosen day.';
 
   @override
   Map<String, dynamic> get parameters => const {

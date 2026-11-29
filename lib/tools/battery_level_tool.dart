@@ -13,8 +13,7 @@ class BatteryLevelTool extends BaseTool {
   String get name => 'get_battery_level';
 
   @override
-  String get description =>
-      'Get the device battery percent and charging state.';
+  String get description => 'Battery charge percent and charging state.';
 
   @override
   Map<String, dynamic> get parameters => const {

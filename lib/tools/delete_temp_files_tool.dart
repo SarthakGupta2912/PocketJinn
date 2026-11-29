@@ -16,8 +16,7 @@ class DeleteTempFilesTool extends BaseTool {
   String get name => 'delete_temp_files';
 
   @override
-  String get description =>
-      'Delete this app\'s temporary test recordings and .tmp files.';
+  String get description => 'Delete temporary test recordings.';
 
   @override
   bool get isRisky => true;

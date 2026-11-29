@@ -18,9 +18,7 @@ class SendSmsTool extends BaseTool {
   String get name => 'send_sms_to_test_contact';
 
   @override
-  String get description =>
-      'Send a text message to sarthak, the only approved contact, at '
-      '$testContactNumber.';
+  String get description => 'Text the approved contact sarthak.';
 
   @override
   bool get isRisky => true;

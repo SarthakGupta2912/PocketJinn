@@ -15,9 +15,7 @@ class ShareMyLocationTool extends BaseTool {
   String get name => 'share_my_location';
 
   @override
-  String get description =>
-      'Open the share sheet to send your current location to an app you '
-      'choose.';
+  String get description => 'Share my current location.';
 
   @override
   bool get isRisky => true;

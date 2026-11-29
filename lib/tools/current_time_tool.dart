@@ -11,7 +11,7 @@ class CurrentTimeTool extends BaseTool {
   String get name => 'get_current_time';
 
   @override
-  String get description => 'Get the current local date and time.';
+  String get description => 'Current local date and time.';
 
   @override
   Map<String, dynamic> get parameters => const {

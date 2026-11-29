@@ -13,8 +13,7 @@ class CalculatorTool extends BaseTool {
   String get name => 'calculate';
 
   @override
-  String get description =>
-      'Calculate a short arithmetic expression with +, -, *, / and brackets.';
+  String get description => 'Calculate arithmetic with + - * / and brackets.';
 
   @override
   Map<String, dynamic> get parameters => const {

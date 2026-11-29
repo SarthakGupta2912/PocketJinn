@@ -13,7 +13,7 @@ class TurnOffWakeTool extends BaseTool {
   String get name => 'turn_off_wake';
 
   @override
-  String get description => 'Stop listening for "Hey Jinn" in the background.';
+  String get description => 'Turn off background wake listening.';
 
   @override
   bool get isRisky => true;

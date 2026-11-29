@@ -20,8 +20,7 @@ class StopEverythingTool extends BaseTool {
   String get name => 'stop_everything';
 
   @override
-  String get description =>
-      'Stop the current voice action and clear the recent commands.';
+  String get description => 'Stop listening and clear commands.';
 
   @override
   Map<String, dynamic> get parameters => const {

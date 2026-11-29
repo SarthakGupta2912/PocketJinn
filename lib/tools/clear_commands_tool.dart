@@ -14,7 +14,7 @@ class ClearCommandsTool extends BaseTool {
   String get name => 'clear_recent_commands';
 
   @override
-  String get description => 'Delete all recent commands shown in this app.';
+  String get description => 'Clear recent commands.';
 
   @override
   bool get isRisky => true;

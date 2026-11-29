@@ -14,8 +14,7 @@ class SetAlarmTool extends BaseTool {
   String get name => 'set_alarm';
 
   @override
-  String get description =>
-      'Open the clock app to set an alarm at a given hour and minute.';
+  String get description => 'Set an alarm at an hour and minute.';
 
   @override
   Map<String, dynamic> get parameters => const {

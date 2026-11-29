@@ -18,8 +18,7 @@ class CallTestContactTool extends BaseTool {
   String get name => 'call_test_contact';
 
   @override
-  String get description =>
-      'Call sarthak, the only approved contact, at $testContactNumber.';
+  String get description => 'Call the approved contact sarthak.';
 
   @override
   bool get isRisky => true;

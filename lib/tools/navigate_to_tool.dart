@@ -16,8 +16,7 @@ class NavigateToTool extends BaseTool {
 
   @override
   String get description =>
-      'Open directions to a place. Modes are driving, walking, transit '
-      'or bicycling; driving is used when no mode is given.';
+      'Directions to a place by car, foot, transit or bike.';
 
   @override
   Map<String, dynamic> get parameters => const {
