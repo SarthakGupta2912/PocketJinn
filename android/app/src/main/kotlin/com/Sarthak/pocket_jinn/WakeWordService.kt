@@ -11,14 +11,23 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.TextView
 import androidx.core.content.ContextCompat
 
 class WakeWordService : Service() {
@@ -41,7 +50,10 @@ class WakeWordService : Service() {
 
         private const val PREFS_NAME = "pocket_jinn_wake"
         private const val KEY_ENABLED = "wake_enabled"
+        private const val KEY_OVERLAY = "overlay_enabled"
         private const val WATCHDOG_REQUEST = 4107
+        private const val OVERLAY_ACTION =
+            "com.Sarthak.pocket_jinn.TOGGLE_OVERLAY"
 
         /// How often the watchdog checks that the detector is still alive.
         private const val WATCHDOG_INTERVAL_MS = 15 * 60 * 1000L
@@ -87,6 +99,24 @@ class WakeWordService : Service() {
             } else {
                 cancelWatchdog(context)
             }
+        }
+
+        /// True when the user wants the floating Jinn button.
+        fun isOverlayEnabled(context: Context): Boolean {
+            return prefs(context).getBoolean(KEY_OVERLAY, false)
+        }
+
+        /// Saves the floating-button choice and updates a running service.
+        fun setOverlayEnabled(context: Context, enabled: Boolean): Boolean {
+            prefs(context).edit().putBoolean(KEY_OVERLAY, enabled).apply()
+            if (enabled && !Settings.canDrawOverlays(context)) return false
+            context.sendBroadcast(Intent(OVERLAY_ACTION).setPackage(context.packageName))
+            return true
+        }
+
+        /// True when Android already allows drawing over other apps.
+        fun canDrawOverlay(context: Context): Boolean {
+            return Settings.canDrawOverlays(context)
         }
 
         /// Marks the Dart detector as alive.
@@ -235,11 +265,24 @@ class WakeWordService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var wakeLock: PowerManager.WakeLock? = null
+    private var overlayButton: View? = null
+    private val overlayReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (isOverlayEnabled(context)) addOverlay() else removeOverlay()
+        }
+    }
 
     /// Creates the channels, holds the CPU awake and shows the notification.
     override fun onCreate() {
         super.onCreate()
         ensureChannels(this)
+        ContextCompat.registerReceiver(
+            this,
+            overlayReceiver,
+            IntentFilter(OVERLAY_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        if (isOverlayEnabled(this) && canDrawOverlay(this)) addOverlay()
         startedAtMillis = System.currentTimeMillis()
         lastHeartbeatMillis = startedAtMillis
         wakeLock = getSystemService(PowerManager::class.java)
@@ -292,11 +335,74 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         isRunning = false
         handler.removeCallbacksAndMessages(null)
+        removeOverlay()
+        try {
+            unregisterReceiver(overlayReceiver)
+        } catch (error: Exception) {
+            // The receiver may already be gone.
+        }
         wakeLock?.let { lock ->
             if (lock.isHeld) lock.release()
         }
         wakeLock = null
         super.onDestroy()
+    }
+
+    /// Adds a small clickable "Jinn" button over other apps.
+    private fun addOverlay() {
+        if (overlayButton != null || !canDrawOverlay(this)) return
+        val button = TextView(this).apply {
+            text = "Jinn"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            val background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#6750A4"))
+            }
+            this.background = background
+            setPadding(24, 16, 24, 16)
+            setOnClickListener {
+                WakeBridge.pendingWake = true
+                val intent = Intent(this@WakeWordService, MainActivity::class.java)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                try {
+                    startActivity(intent)
+                } catch (error: Exception) {
+                    showResumeNotification(this@WakeWordService)
+                }
+            }
+        }
+        val density = resources.displayMetrics.density
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            android.graphics.PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = (16 * density).toInt()
+            y = (120 * density).toInt()
+        }
+        try {
+            val manager = getSystemService(WindowManager::class.java)
+            manager?.addView(button, params)
+            overlayButton = button
+        } catch (error: Exception) {
+            // The user may have revoked the overlay permission.
+        }
+    }
+
+    /// Removes the floating button when it is no longer wanted.
+    private fun removeOverlay() {
+        val button = overlayButton ?: return
+        overlayButton = null
+        try {
+            getSystemService(WindowManager::class.java)?.removeView(button)
+        } catch (error: Exception) {
+            // The view may already be gone.
+        }
     }
 
     /// The service is not bound.

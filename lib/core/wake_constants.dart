@@ -224,3 +224,19 @@ const String onboardingNotificationAllowed = 'Notifications are allowed.';
 /// Shown when notifications are still blocked.
 const String onboardingNotificationBlocked =
     'Notifications are still blocked. Allow them in app info.';
+
+/// Heading for the floating button card.
+const String onboardingOverlayTitle = 'Floating Jinn button';
+
+/// Explanation for the floating button.
+const String onboardingOverlayNote =
+    'A small Jinn button stays over other apps. Tap it to start listening. '
+    'Android calls this "display over other apps".';
+
+/// Explains a missing overlay permission.
+const String onboardingOverlayBlocked =
+    'Allow Pocket Jinn to display over other apps, then turn this on again.';
+
+/// Explains the Quick Settings tile.
+const String onboardingTileNote =
+    'Add the "Talk to Jinn" tile from Quick Settings for a one-tap fallback.';

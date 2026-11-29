@@ -28,6 +28,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     with WidgetsBindingObserver {
   final KeepAliveService _service = KeepAliveService();
   bool _batteryIgnored = false;
+  bool _overlayEnabled = false;
+  bool _canDrawOverlay = true;
   bool _isBusy = false;
   String _status = '';
 
@@ -36,6 +38,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(_refreshBattery());
+    unawaited(_refreshOverlay());
   }
 
   @override
@@ -49,6 +52,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshBattery());
+      unawaited(_refreshOverlay());
     }
   }
 
@@ -80,6 +84,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               _buildBatteryCard(),
               const SizedBox(height: AppSpacing.large),
               _buildAutoStartCard(),
+              const SizedBox(height: AppSpacing.large),
+              _buildOverlayCard(),
               const SizedBox(height: AppSpacing.large),
               AppCard(
                 child: Column(
@@ -197,6 +203,72 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         ],
       ),
     );
+  }
+
+  /// Floating button and Quick Settings tile card.
+  Widget _buildOverlayCard() {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionTitle(title: onboardingOverlayTitle),
+          const SizedBox(height: AppSpacing.small),
+          const AppText(
+            onboardingOverlayNote,
+            role: AppTextRole.caption,
+            useMutedColor: true,
+          ),
+          const SizedBox(height: AppSpacing.small),
+          const AppText(
+            onboardingTileNote,
+            role: AppTextRole.caption,
+            useMutedColor: true,
+          ),
+          Switch(
+            value: _overlayEnabled,
+            onChanged: _isBusy
+                ? null
+                : (value) => unawaited(_toggleOverlay(value)),
+          ),
+          if (!_canDrawOverlay) ...[
+            const SizedBox(height: AppSpacing.small),
+            const AppText(
+              onboardingOverlayBlocked,
+              role: AppTextRole.caption,
+              useMutedColor: true,
+            ),
+            const SizedBox(height: AppSpacing.small),
+            AppButton(
+              label: 'Open overlay settings',
+              isSecondary: true,
+              onPressed: () => unawaited(_service.openPage('overlay')),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Reads the floating-button state.
+  Future<void> _refreshOverlay() async {
+    final enabled = await _service.isOverlayEnabled();
+    final allowed = await _service.canDrawOverlay();
+    if (!mounted) return;
+    setState(() {
+      _overlayEnabled = enabled;
+      _canDrawOverlay = allowed;
+    });
+  }
+
+  /// Turns the floating button on, asking for permission when needed.
+  Future<void> _toggleOverlay(bool value) async {
+    if (value && !_canDrawOverlay) {
+      await _service.openPage('overlay');
+      return;
+    }
+    final saved = await _service.setOverlayEnabled(value);
+    if (!mounted) return;
+    setState(() => _overlayEnabled = saved);
   }
 
   /// Asks Android for notification access.

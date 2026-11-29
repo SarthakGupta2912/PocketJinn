@@ -39,6 +39,8 @@ object KeepAliveSettings {
             "appDetails" -> appDetailsIntent(context)
             "notifications" -> notificationIntent(context)
             "autoStart" -> autoStartIntent(context)
+            "overlay" -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                .setData(Uri.parse("package:${context.packageName}"))
             else -> null
         } ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

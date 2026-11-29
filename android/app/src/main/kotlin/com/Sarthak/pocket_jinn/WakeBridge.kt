@@ -120,6 +120,17 @@ object WakeBridge {
             "isIgnoringBatteryOptimizations" ->
                 result.success(KeepAliveSettings.isIgnoringBatteryOptimizations(context))
 
+            "setOverlayEnabled" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                result.success(WakeWordService.setOverlayEnabled(context, enabled))
+            }
+
+            "isOverlayEnabled" ->
+                result.success(WakeWordService.isOverlayEnabled(context))
+
+            "canDrawOverlay" ->
+                result.success(WakeWordService.canDrawOverlay(context))
+
             else -> result.notImplemented()
         }
     }
