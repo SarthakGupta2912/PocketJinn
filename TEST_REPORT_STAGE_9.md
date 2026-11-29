@@ -76,17 +76,23 @@ the checklist in this report follows the standing rules given in the task.
 | Live wake, 1 m, Medium | owner spoke once | FAIL — no detection |
 | Live wake, 1 m, High | owner spoke once after sensitivity change | FAIL — no detection |
 | Live wake, 30 cm, High | owner spoke once | NOT VERIFIED — wireless ADB dropped before logcat could be read |
+| Live wake batch, 5 attempts at 30 cm, High 4.5/0.12 | owner spoke five times, logcat counted | 1 of 5 detected |
+| Live wake batch, 5 attempts at 30 cm, trial 6.0/0.06 | owner spoke five times, logcat counted | 1 of 5 detected; trial setting reverted to 4.5/0.12 |
 | Floating Jinn button | granted overlay permission with `appops set` (test only), toggled it in help screen, went Home, tapped the button | PASS — overlay visible over Home, app opened and speech models loaded |
 | Quick Settings tile | `dumpsys package` | PARTIAL — tile service declared with `BIND_QUICK_SETTINGS_TILE`, not click-tested |
-| False triggers | quiet room observation | 0 observed outside the spoken attempts |
+| False triggers | quiet room observation | 0 observed outside the spoken attempts; the requested 5-minute silence/TV test was NOT VERIFIED |
 | Naturalness of voice | owner listening | NOT VERIFIED — owner to listen to the 10 Voice test sentences |
 
 ## Honest limits
 
 - The target of at least 8 detections in 10 normal-voice attempts with no more
-  than one false trigger in 10 minutes was **not demonstrated**. Only a limited
-  number of attempts were possible with the owner; the 1 m attempts failed even
-  at High sensitivity. More tuning and a full 10-attempt session are required.
+  than one false trigger in 10 minutes was **not met**. Across the verified
+  attempts, 3 detections were seen in about 13 spoken attempts (about 23%), and
+  1 m attempts failed at every tested threshold. Lowering the High threshold
+  from 0.12 to 0.06 did not improve detection, so the safer 4.5/0.12 value was
+  restored. The 5-minute false-trigger measurement is still NOT VERIFIED.
+  A different keyword-spotting model or a wake-word-specific audio path is
+  likely needed; this stage did not solve the owner's original symptom.
 - Speaker playback was not used as a wake test; the tablet's echo cancellation
   makes it invalid. All wake tests above used the owner's real voice.
 - Screen-off wake was not tested. The Quick Settings tile is declared but its
