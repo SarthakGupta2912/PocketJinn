@@ -29,6 +29,7 @@ The current application id is `com.Sarthak.pocket_jinn`.
 | 6 | History, speech output and polish | Not started |
 | 7 | Optional smart fallback agent | Not started |
 | 8 | Always-on assistant and broad tool abilities | Parts 1–3 implemented, device tested; screen-off/reboot checks pending |
+| 9 | Wake word, weather, maps and human-like voice | Implemented; live wake tuning incomplete, voice samples pending owner |
 
 ## What exists now
 
@@ -176,8 +177,24 @@ The current application id is `com.Sarthak.pocket_jinn`.
   and a debug-broadcast device test. Full results are in
   `TEST_REPORT_STAGE_8.md`.
 
+## Done in stage 9
+
+- Kept the official sherpa-onnx open-vocabulary KWS model and generated the
+  keyword file at runtime from the chosen wake name, its five mishearing
+  variants and one Low/Medium/High sensitivity slider.
+- Switched wake capture to `voiceRecognition` source with automatic gain and a
+  silent-microphone warning, added a debug Wake Word Lab, chime/haptic and a
+  "Talk now" notification action.
+- Added live Open-Meteo weather with coarse location, JSON cache and age
+  wording, and four map/navigation tools with a background-safe notification
+  fallback.
+- Added an offline TTS service using the verified sherpa-onnx API, personality
+  phrases, a responsive Jinn orb and a voice/personality settings page.
+
 ## Next
 
+- Finish the live wake tuning with the owner: the 1 m attempts failed at both
+  Medium and High, so the 8/10 target is not met yet.
 - Ask the owner to unlock the tablet (or temporarily set Screen lock to None)
   and finish the screen-off listening, real reboot and silent-stop reminder
   rows in `TEST_REPORT_STAGE_8.md`.

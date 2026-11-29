@@ -1,0 +1,102 @@
+# Stage 9 test report — wake word, weather, maps and voice
+
+Date: 29 November 2026
+Device: Samsung SM-T865 (Galaxy Tab S6), Android 12, wireless ADB
+App id: `com.Sarthak.pocket_jinn`, debug build installed with `adb install -r`
+Build checks: `dart format .` clean, `flutter analyze` no issues, `flutter test`
+72/72 pass, `flutter build apk --debug` succeeds.
+
+Note: `AGENTS.md` does not exist in this repository or its parent folders, so
+the checklist in this report follows the standing rules given in the task.
+
+## Part A — wake word
+
+- The wake word already used sherpa-onnx open-vocabulary keyword spotting with
+  the official English GigaSpeech 3.3M model before Stage 9; there was no Vosk
+  grammar to replace. This was confirmed against the official KWS documentation.
+- Token lines were generated with the official `sherpa-onnx-cli text2token
+  --tokens-type bpe` tool using this model's own `tokens.txt` and `bpe.model`.
+  The generated lines for Hey Jinn / Hello Jinn / OK Jinn are stored in
+  `lib/core/wake_keywords.dart`; the app writes `keywords.txt` at runtime from
+  the chosen name and sensitivity.
+- The five required variants for "Hey Jinn" are included: hey jinn, hey gin,
+  hey jin, hey djinn, hey jeen.
+- One Sensitivity slider controls both boosting score and trigger threshold:
+  Low 1.5 / 0.40, Medium 3.0 / 0.25 (default), High 4.5 / 0.12.
+- Capture uses `AndroidAudioSource.voiceRecognition`, 16 kHz mono PCM16,
+  `autoGain: true`, echo cancellation and noise suppression off, plus a small
+  Dart automatic gain (max 6x). Near-silence for 8 seconds sets
+  "another app may be using the microphone" in the status line.
+- Microphone foreground service, foreground-only start, "Talk now" notification
+  action, chime/haptic on detection and a visible listening orb are in place.
+- A debug-only Wake Word Lab shows live level, level at last detection,
+  detection count, keyword lines, sensitivity and a 5-second WAV recorder.
+
+## Part B — weather
+
+- `get_weather(place?, day?)` uses Open-Meteo geocoding and forecast endpoints
+  with the exact documented parameter names, 8-second timeout, JSON cache with
+  age wording, English/Hindi WMO phrases and a friendly no-network answer.
+- Only the place name or coarse coordinates are sent. Android asks for
+  `ACCESS_COARSE_LOCATION` with a normal runtime prompt.
+- Free-tier use is non-commercial; this is noted in README.
+
+## Part C — maps
+
+- Four tools in one file each: `navigate_to`, `search_nearby`, `show_on_map`,
+  `share_my_location` (the last asks for confirmation).
+- `google.navigation:q=...&mode=d|w|r|b`, then `geo:0,0?q=...`, then a browser
+  Maps URL. Hindi/Hinglish text is passed as heard, with an optional Latin
+  transliteration argument used when supplied.
+
+## Part D — voice
+
+- `TtsService` uses the verified sherpa-onnx 2.0.3 `OfflineTts` API
+  (`OfflineTtsConfig`, Kokoro/VITS families, `generate(sid, speed)`) with an
+  Android TextToSpeech fallback through `TtsBridge`. Offline model files are not
+  bundled and are kept out of git; until they are supplied the fallback is used.
+- Sentences are queued so the next is prepared while the current plays. Voice,
+  speed, language and personality settings are on a new settings page.
+- `JinnOrb` is a CustomPainter widget with eight states and light/dark colors.
+  The "Stop everything" command and tapping the orb stop speech.
+
+## Device results
+
+| Test | How it was run | Result |
+| --- | --- | --- |
+| App builds and launches | build, install, `am start`, screenshot | PASS — no crash, orb visible |
+| Keyword file from chosen name | `run-as ... cat files/sherpa-kws-gigaspeech/keywords.txt` | PASS — five variant lines with Medium values |
+| Sensitivity change | dragged slider to High | PASS — file rewritten with `:4.5 #0.12`, detector restarted |
+| Weather, named city | debug `--es text "what is the weather in Delhi"` | PASS — "In Delhi: 13°C, clear sky. Feels like 13°C." |
+| Maps navigate, foreground | debug tool call `navigate_to` while app visible | PASS — Google Maps opened with destination |
+| Maps search, swiped away | debug tool call `search_nearby` after recents swipe | PASS with limit — Android blocked direct background launch; a tap-to-open notification appeared and opening it launched Maps |
+| Maps `<queries>` | added intent queries after `resolveActivity` failed | PASS — directions intent resolved after rebuild |
+| Live wake, 30 cm, Medium | owner spoke "Hey Jinn", logcat watched | PASS — `Wake detected: HEY JIN`, orb turned green |
+| Live wake, 1 m, Medium | owner spoke once | FAIL — no detection |
+| Live wake, 1 m, High | owner spoke once after sensitivity change | FAIL — no detection |
+| Live wake, 30 cm, High | owner spoke once | See final logcat entry below |
+| False triggers | quiet room observation | 0 observed outside the spoken attempts |
+| Naturalness of voice | owner listening | NOT VERIFIED — owner to listen to the 10 Voice test sentences |
+
+## Honest limits
+
+- The target of at least 8 detections in 10 normal-voice attempts with no more
+  than one false trigger in 10 minutes was **not demonstrated**. Only a limited
+  number of attempts were possible with the owner; the 1 m attempts failed even
+  at High sensitivity. More tuning and a full 10-attempt session are required.
+- Speaker playback was not used as a wake test; the tablet's echo cancellation
+  makes it invalid. All wake tests above used the owner's real voice.
+- Screen-off wake, a quick-settings tile and a floating overlay button are not
+  implemented. The "Talk now" notification action is the available fallback.
+- Offline TTS model files are not downloaded yet, so spoken replies currently
+  use Android TextToSpeech. First-audio latency, RAM and duration for the
+  offline engine remain NOT VERIFIED.
+- Weather needs the internet; only one live city was checked. Unknown city,
+  offline cache and Hindi city names are covered by unit tests, not by a live
+  offline-device run.
+
+## Ten voice samples for the owner
+
+English: "Sure, I am on it." / "The current time is 8 PM." / "Done, the alarm is set." / "Oops, that did not work." / "Let me check that for you."
+Hindi: "बिल्कुल, मैं कर रहा हूँ।" / "अभी समय शाम के आठ बज रहा है।" / "हो गया।" / "माफ़ कीजिए, यह नहीं हो पा।" / "थोड़ा सोचने दो।"
+Hinglish: "Done, bata diya na?"
