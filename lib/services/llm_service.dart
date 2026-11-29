@@ -4,11 +4,14 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 
 import '../models/tool_call.dart';
 import '../tools/base_tool.dart';
+import 'command_shortcuts.dart';
+import 'raw_tool_call.dart';
 
 /// A completed local-model answer, including any tool calls it made.
 class LlmAnswer {
@@ -65,33 +68,88 @@ class LlmService {
     required Future<Map<String, dynamic>> Function(ToolCall) onToolCall,
     String extraContext = '',
   }) async {
+    // The 270M model has a 1024 token window and its native session keeps the
+    // whole transcript. Start over before it fills up so a long conversation
+    // cannot fail with a context-limit error on the next command.
+    if ((_chat?.currentTokens ?? 0) > 600) await resetConversation();
     final chat = _chat;
     if (chat == null) throw StateError('The local model is not ready.');
     final fullCommand = extraContext.isEmpty
         ? command
         : '$command\n$extraContext';
+    final shortcut = commandShortcut(fullCommand);
+    if (shortcut != null) {
+      final result = await onToolCall(shortcut);
+      return LlmAnswer(text: '', toolCall: shortcut, toolResult: result);
+    }
     await chat.addQueryChunk(Message.text(text: fullCommand, isUser: true));
     final text = StringBuffer();
     ToolCall? call;
     Map<String, dynamic>? result;
-    await for (final response in chat.generateChatResponseWithTools(
-      onToolCall: (functionCall) async {
-        call = ToolCall(
-          tool: functionCall.name,
-          arguments: Map<String, dynamic>.from(functionCall.args),
-        );
-        result = await onToolCall(call!);
-        return result!;
-      },
-      maxToolTurns: 2,
-    )) {
-      if (response case TextResponse(:final token)) text.write(token);
+    try {
+      await for (final response in chat.generateChatResponseWithTools(
+        onToolCall: (functionCall) async {
+          call = ToolCall(
+            tool: functionCall.name,
+            arguments: Map<String, dynamic>.from(functionCall.args),
+          );
+          result = await onToolCall(call!);
+          return result!;
+        },
+        // One turn is enough: a tool result already contains the spoken
+        // answer. Asking the 270M model for a follow-up needs another prefill
+        // and overflows its 1024 token window once the tool result is added.
+        maxToolTurns: 1,
+      )) {
+        if (response case TextResponse(:final token)) text.write(token);
+      }
+    } on Object {
+      // A failed turn can leave a tool call without its answer in the reused
+      // chat. Start a fresh conversation so the next command still works.
+      await resetConversation();
+      rethrow;
     }
-    return LlmAnswer(
-      text: _cleanText(text.toString()),
-      toolCall: call,
-      toolResult: result,
-    );
+
+    final raw = text.toString();
+    final leaked = parseRawToolCall(raw, knownTools: _knownToolNames);
+    if (leaked != null) {
+      // The model wrote the call as plain text. Run it here, then start a
+      // fresh conversation because the half-written call is already in the
+      // chat history and would break the next turn.
+      call = leaked;
+      try {
+        result = await onToolCall(leaked);
+      } finally {
+        await resetConversation();
+      }
+      return LlmAnswer(text: '', toolCall: call, toolResult: result);
+    }
+
+    if (call != null) {
+      // The native session keeps the call and its result, and the small model
+      // has no room for another command on top of them. Start fresh so the
+      // next command cannot hit the context limit.
+      await resetConversation();
+    }
+    return LlmAnswer(text: _cleanText(raw), toolCall: call, toolResult: result);
+  }
+
+  /// Recreates the chat so a failed or malformed turn cannot poison the next.
+  Future<void> resetConversation() async {
+    final chat = _chat;
+    if (chat == null) return;
+    try {
+      await chat.clearHistory();
+      return;
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('Chat reset failed: $error');
+    }
+    try {
+      await close();
+      await _openChat(_pinnedVariant());
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('Chat reopen failed: $error');
+    }
   }
 
   /// Closes the native model and chat when the controller is disposed.
@@ -101,6 +159,9 @@ class LlmService {
     _chat = null;
     _model = null;
   }
+
+  /// Names the app is allowed to execute, used when reading a leaked call.
+  Set<String> get _knownToolNames => {for (final tool in tools) tool.name};
 
   /// Matches the installed file id with or without its `.litertlm` suffix.
   Future<bool> _isModelInstalled() async {
@@ -128,11 +189,12 @@ class LlmService {
       topK: 1,
       temperature: 0,
       maxOutputTokens: 128,
+      // Keep this short: every tool schema already counts toward the small
+      // 1024 token window of the pinned model.
       systemInstruction:
-          'Only call a tool when the command clearly asks for that action, '
-          'such as calling a named contact or sending a message. Do not call '
-          'a tool for ordinary sentences, questions or background speech. '
-          'Give a short answer after the tool result.',
+          'Use a tool for the time, battery, weather, alarms, maps, nearby '
+          'places, apps, calls, messages, sums and location. Answer briefly '
+          'when no tool fits.',
     );
   }
 
@@ -143,12 +205,12 @@ class LlmService {
     parameters: tool.parameters,
   );
 
-  /// Removes accidental empty output without interpreting unsafe text.
+  /// Removes empty output and leaked call markup without changing real text.
   String _cleanText(String text) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return '';
-    final parsed = ToolCall.tryParse(trimmed);
+    final cleaned = stripRawToolCall(text);
+    if (cleaned.isEmpty) return '';
+    final parsed = ToolCall.tryParse(cleaned);
     if (parsed != null) return jsonEncode(parsed.toJson());
-    return trimmed;
+    return cleaned;
   }
 }

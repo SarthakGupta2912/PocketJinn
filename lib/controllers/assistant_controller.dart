@@ -200,6 +200,8 @@ class AssistantController extends ChangeNotifier {
   String _displayAnswer(LlmAnswer answer) {
     final toolMessage = answer.toolResult?['message'];
     if (toolMessage is String && toolMessage.isNotEmpty) return toolMessage;
+    final toolError = answer.toolResult?['error'];
+    if (toolError is String && toolError.isNotEmpty) return toolError;
     if (answer.text.isNotEmpty) return answer.text;
     if (answer.toolCall != null) return 'Completed ${answer.toolCall!.tool}.';
     return 'I could not find an action for that command.';
