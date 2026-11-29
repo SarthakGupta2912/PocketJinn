@@ -198,6 +198,13 @@ class WakeWordService : Service() {
                 .setContentIntent(openApp(context, isWake = false))
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
+                .addAction(
+                    Notification.Action.Builder(
+                        android.R.drawable.ic_btn_speak_now,
+                        "Talk now",
+                        openApp(context, isWake = true),
+                    ).build(),
+                )
                 .build()
         }
 

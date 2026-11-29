@@ -18,6 +18,25 @@
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />
+    <!-- Android 11+ hides other apps unless we declare what we look for. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="google.navigation" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
     <application
         android:label="Pocket Jinn"
         android:name="${applicationName}"

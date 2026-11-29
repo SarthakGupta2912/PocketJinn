@@ -2,6 +2,7 @@
 // Holds the simple assistant state and connects the screen to the local model
 // and the local tools, including the call and SMS actions.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -113,7 +114,9 @@ class AssistantController extends ChangeNotifier {
         extraContext: _contactContext(candidates),
       );
       latestResult = _displayAnswer(answer);
-      if (onSpokenReply != null) await onSpokenReply!(latestResult);
+      if (onSpokenReply != null) {
+        unawaited(onSpokenReply!(latestResult));
+      }
       history.insert(
         0,
         AssistantHistoryItem(command: trimmedCommand, result: latestResult),
