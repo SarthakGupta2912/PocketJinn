@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/wake_constants.dart';
+import '../core/wake_keywords.dart';
 
 /// Returns the private app folder that holds the wake-word model files.
 Future<Directory> wakeDirectory() async {
@@ -31,8 +32,12 @@ class WakeModelStore {
     return true;
   }
 
-  /// Copies missing or damaged files and reports progress from 0 to 100.
-  Future<void> prepare({required void Function(int) onProgress}) async {
+  /// Copies missing or damaged files and writes the chosen keyword lines.
+  Future<void> prepare({
+    required void Function(int) onProgress,
+    String wakeName = 'Hey Jinn',
+    WakeSensitivity sensitivity = WakeSensitivity.medium,
+  }) async {
     final folder = await wakeDirectory();
     for (var index = 0; index < wakeModelFileNames.length; index++) {
       await _copyOne(
@@ -42,7 +47,7 @@ class WakeModelStore {
       );
       onProgress(((index + 1) * 100) ~/ wakeModelFileNames.length);
     }
-    await _writeKeywords(folder);
+    await writeKeywords(folder, wakeName: wakeName, sensitivity: sensitivity);
     onProgress(100);
   }
 
@@ -65,9 +70,14 @@ class WakeModelStore {
     await partial.rename(target.path);
   }
 
-  /// Writes the BPE keyword line the spotter reads at start-up.
-  Future<void> _writeKeywords(Directory folder) async {
+  /// Writes the chosen name, variant lines and sensitivity into keywords.txt.
+  Future<void> writeKeywords(
+    Directory folder, {
+    required String wakeName,
+    required WakeSensitivity sensitivity,
+  }) async {
     final file = File(p.join(folder.path, wakeKeywordsFileName));
-    await file.writeAsString('$wakeKeywordTokens\n', flush: true);
+    final lines = buildWakeKeywordLines(wakeName, sensitivity);
+    await file.writeAsString('${lines.join('\n')}\n', flush: true);
   }
 }

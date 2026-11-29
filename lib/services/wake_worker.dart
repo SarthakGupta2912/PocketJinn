@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -18,7 +19,11 @@ void wakeWorkerMain(Map<String, Object> start) {
   mainPort.send(inbox.sendPort);
   sherpa.initBindings();
   final worker = _WakeWorker(mainPort);
-  worker.load(folder: start['folder'] as String);
+  worker.load(
+    folder: start['folder'] as String,
+    score: (start['score'] as num?)?.toDouble() ?? 3.0,
+    threshold: (start['threshold'] as num?)?.toDouble() ?? 0.25,
+  );
   inbox.listen(worker.handleMessage);
 }
 
@@ -31,7 +36,11 @@ class _WakeWorker {
   sherpa.OnlineStream? _stream;
 
   /// Loads the model and tells the app that detection can start.
-  void load({required String folder}) {
+  void load({
+    required String folder,
+    required double score,
+    required double threshold,
+  }) {
     try {
       _spotter = sherpa.KeywordSpotter(
         sherpa.KeywordSpotterConfig(
@@ -49,8 +58,8 @@ class _WakeWorker {
             bpeVocab: p.join(folder, wakeModelFileNames[4]),
           ),
           keywordsFile: p.join(folder, wakeKeywordsFileName),
-          keywordsScore: wakeKeywordScore,
-          keywordsThreshold: wakeKeywordThreshold,
+          keywordsScore: score,
+          keywordsThreshold: threshold,
         ),
       );
       _stream = _spotter!.createStream();
@@ -86,7 +95,11 @@ class _WakeWorker {
         spotter.decode(stream);
         final keyword = spotter.getResult(stream).keyword;
         if (keyword.isEmpty) continue;
-        _mainPort.send({'type': wakeDetectedMessage, 'keyword': keyword});
+        _mainPort.send({
+          'type': wakeDetectedMessage,
+          'keyword': keyword,
+          'level': _rms(audio),
+        });
         _recreateStream();
         return;
       }
@@ -117,7 +130,11 @@ class _WakeWorker {
           spotter.decode(stream);
           final keyword = spotter.getResult(stream).keyword;
           if (keyword.isEmpty) continue;
-          _mainPort.send({'type': wakeDetectedMessage, 'keyword': keyword});
+          _mainPort.send({
+            'type': wakeDetectedMessage,
+            'keyword': keyword,
+            'level': _rms(Float32List.sublistView(wave.samples, index, end)),
+          });
           _recreateStream();
           break;
         }
@@ -144,6 +161,16 @@ class _WakeWorker {
     } on Object {
       // A stream error must not stop the detector.
     }
+  }
+
+  /// Rough RMS of one chunk, used as a lab readout, not as a detection score.
+  double _rms(Float32List samples) {
+    if (samples.isEmpty) return 0;
+    var sum = 0.0;
+    for (final sample in samples) {
+      sum += sample * sample;
+    }
+    return math.sqrt(sum / samples.length);
   }
 
   /// Releases the native spotter before the isolate is stopped.

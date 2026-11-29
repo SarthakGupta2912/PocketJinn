@@ -7,6 +7,10 @@ package com.Sarthak.pocket_jinn
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.ToneGenerator
+import android.media.AudioManager
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -94,6 +98,11 @@ object WakeBridge {
                 result.success(true)
             }
 
+            "playWakeFeedback" -> {
+                playFeedback(context)
+                result.success(true)
+            }
+
             "requestNotificationPermission" -> {
                 val current = activity
                 if (current == null) {
@@ -112,6 +121,29 @@ object WakeBridge {
                 result.success(KeepAliveSettings.isIgnoringBatteryOptimizations(context))
 
             else -> result.notImplemented()
+        }
+    }
+
+    /// Plays a short, soft chime and a light buzz when a wake is heard.
+    private fun playFeedback(context: Context) {
+        try {
+            val tones = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
+            tones.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                tones.release()
+            }, 300)
+        } catch (error: Exception) {
+            // A silent device still gets the haptic below.
+        }
+        try {
+            val vibrator = context.getSystemService(Vibrator::class.java)
+            if (vibrator != null && vibrator.hasVibrator()) {
+                vibrator.vibrate(
+                    VibrationEffect.createOneShot(80, VibrationEffect.DEFAULT_AMPLITUDE),
+                )
+            }
+        } catch (error: Exception) {
+            // Feedback is a nice-to-have, never a requirement for detection.
         }
     }
 

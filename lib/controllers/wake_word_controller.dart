@@ -4,19 +4,53 @@
 
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../core/wake_constants.dart';
+import '../core/wake_keywords.dart';
 import '../services/wake_model_store.dart';
 import '../services/wake_settings_store.dart';
 import '../services/wake_worker.dart';
 
 /// The states shown by the wake-word card.
 enum WakeStatus { off, preparing, listening, paused, error }
+
+/// One snapshot shown by the debug Wake Word Lab.
+class WakeLabInfo {
+  const WakeLabInfo({
+    this.level = 0,
+    this.detectionLevel = 0,
+    this.detections = 0,
+    this.name = 'Hey Jinn',
+    this.sensitivity = WakeSensitivity.medium,
+    this.keywords = const <String>[],
+  });
+
+  /// Current smoothed microphone level, 0..1.
+  final double level;
+
+  /// Sound level measured at the last detection.
+  final double detectionLevel;
+
+  /// How many wakes happened in this session.
+  final int detections;
+
+  /// The chosen wake name.
+  final String name;
+
+  /// The chosen sensitivity.
+  final WakeSensitivity sensitivity;
+
+  /// The exact lines given to the keyword spotter.
+  final List<String> keywords;
+}
 
 /// Starts, pauses and stops the background keyword spotter.
 class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
@@ -53,6 +87,20 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
   int _micToken = 0;
   int _chunkCount = 0;
 
+  /// Live values for the debug lab screen.
+  final ValueNotifier<WakeLabInfo> lab = ValueNotifier<WakeLabInfo>(
+    const WakeLabInfo(),
+  );
+
+  String _wakeName = 'Hey Jinn';
+  WakeSensitivity _sensitivity = WakeSensitivity.medium;
+  double _level = 0;
+  double _detectionLevel = 0;
+  int _detections = 0;
+  DateTime? _silenceStarted;
+  bool _micBlocked = false;
+  double _gain = 1;
+
   /// True when the user left the wake word switched on.
   bool get isEnabled => _isEnabled;
 
@@ -66,6 +114,7 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (status == WakeStatus.preparing) return wakeStatusStarting;
     if (status == WakeStatus.paused) return wakeStatusPaused;
+    if (_micBlocked) return wakeStatusMicBlocked;
     final since = _listeningSince;
     if (since == null) return wakeStatusListening;
     final hour = since.hour.toString().padLeft(2, '0');
@@ -73,11 +122,24 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     return '$wakeStatusListening, $wakeStatusSince $hour:$minute';
   }
 
+  /// The name and level currently used by the detector.
+  String get wakeName => _wakeName;
+
+  /// The current sensitivity level.
+  WakeSensitivity get sensitivity => _sensitivity;
+
+  /// Exact keyword lines currently written for the spotter.
+  List<String> get keywordLines =>
+      buildWakeKeywordLines(_wakeName, _sensitivity);
+
   /// Reads the saved switch, registers for app life, and starts if needed.
   Future<void> initialize() async {
     if (_isInitialized) return;
     _isInitialized = true;
     WidgetsBinding.instance.addObserver(this);
+    _wakeName = await _settingsStore.wakeName();
+    _sensitivity = await _settingsStore.sensitivity();
+    _publishLab();
     _listenToWorker();
     final pending = await _takePendingWake();
     final saved = await _settingsStore.isEnabled();
@@ -126,6 +188,28 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       await stop();
     }
+  }
+
+  /// Changes the wake name and restarts the detector when it is on.
+  Future<void> setWakeName(String name) async {
+    if (!wakeNameValues.containsKey(name) || name == _wakeName) return;
+    final wasEnabled = _isEnabled;
+    if (wasEnabled) await stop();
+    _wakeName = name;
+    await _settingsStore.setWakeName(name);
+    _publishLab();
+    if (wasEnabled) await start();
+  }
+
+  /// Changes sensitivity and restarts the detector when it is on.
+  Future<void> setSensitivity(WakeSensitivity value) async {
+    if (value == _sensitivity) return;
+    final wasEnabled = _isEnabled;
+    if (wasEnabled) await stop();
+    _sensitivity = value;
+    await _settingsStore.setSensitivity(value);
+    _publishLab();
+    if (wasEnabled) await start();
   }
 
   /// Stops the microphone while a normal voice command uses it.
@@ -183,6 +267,7 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     final recorder = _recorder;
     _recorder = null;
     if (recorder != null) unawaited(recorder.dispose());
+    lab.dispose();
     super.dispose();
   }
 
@@ -194,7 +279,11 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     message = wakePreparingMessage;
     _notify();
     try {
-      await _modelStore.prepare(onProgress: (percent) {});
+      await _modelStore.prepare(
+        onProgress: (percent) {},
+        wakeName: _wakeName,
+        sensitivity: _sensitivity,
+      );
       if (!_isEnabled) return;
       final recorder = _recorder ??= AudioRecorder();
       if (!await recorder.hasPermission()) {
@@ -283,9 +372,12 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     _readyCompleter = ready;
     _hasWorkerFailed = false;
     final started = DateTime.now();
+    final level = wakeSensitivityLevels[_sensitivity]!;
     _isolate = await Isolate.spawn(wakeWorkerMain, <String, Object>{
       'mainPort': _inbox.sendPort,
       'folder': folder.path,
+      'score': level.score,
+      'threshold': level.threshold,
     });
     await ready.future.timeout(wakeWorkerLoadTimeout);
     if (_hasWorkerFailed) {
@@ -317,10 +409,17 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     final token = ++_micToken;
     final recorder = _recorder ??= AudioRecorder();
     final audio = await recorder.startStream(
-      const RecordConfig(
+      RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: wakeSampleRate,
         numChannels: 1,
+        autoGain: true,
+        echoCancel: false,
+        noiseSuppress: false,
+        androidConfig: const AndroidRecordConfig(
+          audioSource: AndroidAudioSource.voiceRecognition,
+          muteAudio: false,
+        ),
       ),
     );
     if (token != _micToken || _isPaused || _isDisposed) {
@@ -346,28 +445,114 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Converts one PCM chunk to floats and sends it to the worker.
+  /// Converts one PCM chunk, lifts quiet voices and sends it to the worker.
   void _handleAudioChunk(Uint8List bytes) {
     if (_isPaused || !_isRunning || _workerPort == null) return;
     final count = bytes.length ~/ 2;
     if (count == 0) return;
     final samples = Float32List(count);
     final data = ByteData.sublistView(bytes);
+    var sum = 0.0;
     for (var index = 0; index < count; index++) {
-      samples[index] = data.getInt16(index * 2, Endian.little) / 32768.0;
+      final sample = data.getInt16(index * 2, Endian.little) / 32768.0;
+      sum += sample * sample;
+      samples[index] = sample;
     }
+    final rms = sqrt(sum / count);
+    _updateGain(rms);
+    if (_gain != 1) {
+      for (var index = 0; index < count; index++) {
+        samples[index] = (samples[index] * _gain).clamp(-1.0, 1.0);
+      }
+    }
+    _trackSilence(rms);
+    _level = (_level * 0.8 + rms * 4 * 0.2).clamp(0.0, 1.0);
+    _publishLab();
     _workerPort?.send({'type': wakeAudioMessage, 'samples': samples});
     if (kDebugMode) {
       _chunkCount++;
       if (_chunkCount % 100 == 0) {
-        var sum = 0.0;
-        for (final sample in samples) {
-          sum += sample * sample;
-        }
         debugPrint(
-          'Wake audio chunk $_chunkCount meanSquare ${(sum / count).toStringAsFixed(6)}',
+          'Wake audio chunk $_chunkCount rms ${rms.toStringAsFixed(6)} '
+          'gain ${_gain.toStringAsFixed(2)}',
         );
       }
+    }
+  }
+
+  /// Lifts quiet speech a little, but never amplifies silence.
+  void _updateGain(double rms) {
+    if (rms < wakeSilenceRms) {
+      _gain = 1;
+      return;
+    }
+    final target = 0.18 / rms;
+    final wanted = target.clamp(1.0, 6.0);
+    _gain = _gain * 0.9 + wanted * 0.1;
+  }
+
+  /// Warns after a long run of near-silence, which can mean a mic conflict.
+  void _trackSilence(double rms) {
+    if (rms >= wakeSilenceRms) {
+      _silenceStarted = null;
+      if (_micBlocked) {
+        _micBlocked = false;
+        _notify();
+      }
+      return;
+    }
+    final now = DateTime.now();
+    final started = _silenceStarted ??= now;
+    if (!_micBlocked && now.difference(started) >= wakeSilenceWarningDelay) {
+      _micBlocked = true;
+      if (kDebugMode) debugPrint('Wake warning: microphone looks silent');
+      _notify();
+    }
+  }
+
+  /// Updates the debug lab snapshot.
+  void _publishLab() {
+    lab.value = WakeLabInfo(
+      level: _level,
+      detectionLevel: _detectionLevel,
+      detections: _detections,
+      name: _wakeName,
+      sensitivity: _sensitivity,
+      keywords: keywordLines,
+    );
+  }
+
+  /// Records five seconds to a WAV for the lab; returns its path.
+  Future<String?> recordLabWav() async {
+    if (_isDisposed) return null;
+    final recorder = AudioRecorder();
+    try {
+      if (!await recorder.hasPermission()) return null;
+      final folder = await getApplicationSupportDirectory();
+      final name = 'wake_lab_${DateTime.now().millisecondsSinceEpoch}.wav';
+      final path = p.join(folder.path, name);
+      await recorder.start(
+        RecordConfig(
+          encoder: AudioEncoder.wav,
+          sampleRate: wakeSampleRate,
+          numChannels: 1,
+          autoGain: true,
+          echoCancel: false,
+          noiseSuppress: false,
+          androidConfig: const AndroidRecordConfig(
+            audioSource: AndroidAudioSource.voiceRecognition,
+          ),
+        ),
+        path: path,
+      );
+      await Future<void>.delayed(const Duration(seconds: 5));
+      await recorder.stop();
+      return path;
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('Lab record failed: $error');
+      return null;
+    } finally {
+      unawaited(recorder.dispose());
     }
   }
 
@@ -397,6 +582,10 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     final type = message['type'];
     if (type == wakeDetectedMessage) {
       if (kDebugMode) debugPrint('Wake detected: ${message['keyword']}');
+      _detections++;
+      _detectionLevel = (message['level'] as num?)?.toDouble() ?? _level;
+      _publishLab();
+      unawaited(_playWakeFeedback());
       unawaited(_handleWake());
     } else if (type == wakeReadyMessage) {
       _completeReady();
@@ -496,6 +685,16 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
       await _channel.invokeMethod<void>('setWakeEnabled', {'enabled': enabled});
     } on Object {
       // The native side may not be ready during a unit test.
+    }
+  }
+
+  /// Gives a short haptic and lets Android play the wake chime.
+  Future<void> _playWakeFeedback() async {
+    await HapticFeedback.mediumImpact();
+    try {
+      await _channel.invokeMethod<void>('playWakeFeedback');
+    } on Object {
+      // Notifications can be silent on some devices; detection still works.
     }
   }
 

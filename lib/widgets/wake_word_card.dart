@@ -4,11 +4,14 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../controllers/wake_word_controller.dart';
 import '../core/app_theme.dart';
 import '../core/wake_constants.dart';
+import '../core/wake_keywords.dart';
+import '../screens/wake_lab_screen.dart';
 import 'app_card.dart';
 import 'app_text.dart';
 import 'section_title.dart';
@@ -42,6 +45,54 @@ class WakeWordCard extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.small),
+          Row(
+            children: [
+              const AppText('Wake name', role: AppTextRole.caption),
+              const SizedBox(width: AppSpacing.medium),
+              DropdownButton<String>(
+                value: controller.wakeName,
+                items: wakeNameOptions
+                    .map(
+                      (name) => DropdownMenuItem<String>(
+                        value: name,
+                        child: Text(name),
+                      ),
+                    )
+                    .toList(),
+                onChanged: controller.isBusy
+                    ? null
+                    : (name) {
+                        if (name != null) {
+                          unawaited(controller.setWakeName(name));
+                        }
+                      },
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.small),
+          Row(
+            children: [
+              const AppText('Sensitivity', role: AppTextRole.caption),
+              const SizedBox(width: AppSpacing.medium),
+              Expanded(
+                child: Slider(
+                  value: controller.sensitivity.index.toDouble(),
+                  min: 0,
+                  max: 2,
+                  divisions: 2,
+                  label: controller.sensitivity.name,
+                  onChanged: controller.isBusy
+                      ? null
+                      : (value) => unawaited(
+                          controller.setSensitivity(
+                            WakeSensitivity.values[value.round()],
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: AppSpacing.extraSmall),
           AppText(controller.statusLine, role: AppTextRole.body),
           const SizedBox(height: AppSpacing.extraSmall),
@@ -56,6 +107,17 @@ class WakeWordCard extends StatelessWidget {
             role: AppTextRole.caption,
             useMutedColor: true,
           ),
+          if (kDebugMode) ...[
+            const SizedBox(height: AppSpacing.small),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (context) => WakeLabScreen(controller: controller),
+                ),
+              ),
+              child: const Text('Open $wakeLabTitle'),
+            ),
+          ],
         ],
       ),
     );

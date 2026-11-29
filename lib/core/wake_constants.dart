@@ -122,6 +122,32 @@ const String wakeStatusPaused = 'Listening: paused';
 /// Joins the "yes" status with the start time.
 const String wakeStatusSince = 'since';
 
+/// Shown when the microphone has delivered near-silence for many seconds.
+const String wakeStatusMicBlocked =
+    'Listening: another app may be using the microphone';
+
+/// How long near-silence must last before the warning is shown.
+const Duration wakeSilenceWarningDelay = Duration(seconds: 8);
+
+/// RMS below this is treated as near-silence for the warning.
+const double wakeSilenceRms = 0.0008;
+
+/// Title of the debug-only wake word lab.
+const String wakeLabTitle = 'Wake Word Lab';
+
+/// Explains who can open the lab.
+const String wakeLabNote =
+    'Debug only. Watch the live level while you say the wake name.';
+
+/// Buttons and labels in the lab.
+const String wakeLabRecordButton = 'Record 5 seconds and save WAV';
+const String wakeLabSensitivityLabel = 'Sensitivity';
+const String wakeLabLevelLabel = 'Mic level';
+const String wakeLabScoreLabel = 'Level at last detection';
+const String wakeLabDetectionsLabel = 'Detections';
+const String wakeLabKeywordsLabel = 'Keyword lines';
+const String wakeLabSaved = 'Saved test WAV';
+
 /// Title of the always-on help screen.
 const String onboardingTitle = 'Keep Pocket Jinn listening';
 
