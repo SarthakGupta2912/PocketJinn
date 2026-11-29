@@ -10,6 +10,7 @@ import '../models/contact_candidate.dart';
 import '../models/tool_call.dart';
 import '../services/android_tool_service.dart';
 import '../services/llm_service.dart';
+import '../services/weather_service.dart';
 import '../tools/tool_registry.dart';
 
 /// The preparation and command states shown by the home screen.
@@ -33,6 +34,8 @@ class AssistantController extends ChangeNotifier {
     Future<void> Function()? stopVoice,
     Future<void> Function()? stopWake,
     Future<Directory> Function()? tempDirectory,
+    WeatherService? weather,
+    this.onSpokenReply,
   }) {
     _registry = ToolRegistry(
       clearCommands: _clearCommands,
@@ -40,6 +43,7 @@ class AssistantController extends ChangeNotifier {
       stopVoice: stopVoice,
       stopWake: stopWake,
       tempDirectory: tempDirectory,
+      weather: weather,
     );
     _llmService = LlmService(tools: _registry.tools);
   }
@@ -47,6 +51,9 @@ class AssistantController extends ChangeNotifier {
   /// Asks the screen to approve a risky action and its button label.
   final Future<bool> Function(String message, String confirmLabel)
   confirmRiskyAction;
+
+  /// Reads the final reply aloud when voice output is wired.
+  final Future<void> Function(String)? onSpokenReply;
   late final ToolRegistry _registry;
   late final LlmService _llmService;
   AssistantStatus status = AssistantStatus.notReady;
@@ -106,6 +113,7 @@ class AssistantController extends ChangeNotifier {
         extraContext: _contactContext(candidates),
       );
       latestResult = _displayAnswer(answer);
+      if (onSpokenReply != null) await onSpokenReply!(latestResult);
       history.insert(
         0,
         AssistantHistoryItem(command: trimmedCommand, result: latestResult),

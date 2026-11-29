@@ -26,6 +26,10 @@ class MainActivity : FlutterActivity() {
         private const val CALL_PERMISSION_REQUEST = 4101
         private const val SMS_PERMISSION_REQUEST = 4102
         private const val NOTIFICATION_PERMISSION_REQUEST = 4106
+        private const val LOCATION_PERMISSION_REQUEST = 4108
+        private const val WEATHER_CHANNEL_NAME =
+            "com.Sarthak.pocket_jinn/weather"
+        private const val TTS_CHANNEL_NAME = "com.Sarthak.pocket_jinn/tts"
     }
 
     private var pendingResult: MethodChannel.Result? = null
@@ -52,6 +56,22 @@ class MainActivity : FlutterActivity() {
         speechBridge = AndroidSpeechBridge(this, channel, debugChannel)
         channel.setMethodCallHandler { call, result ->
             handleMethodCall(call, result)
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WEATHER_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "coarseLocation") {
+                coarseLocation(result)
+            } else {
+                result.notImplemented()
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            TTS_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            TtsBridge.handle(this, call, result)
         }
         WakeBridge.attach(flutterEngine, this)
         speechBridge?.registerDebugReceiver()
@@ -103,6 +123,7 @@ class MainActivity : FlutterActivity() {
         speechBridge?.dispose()
         speechBridge = null
         WakeBridge.detachActivity(this)
+        TtsBridge.dispose()
         super.onDestroy()
     }
 
@@ -123,6 +144,37 @@ class MainActivity : FlutterActivity() {
         requestPermissions(
             arrayOf(Manifest.permission.POST_NOTIFICATIONS),
             NOTIFICATION_PERMISSION_REQUEST,
+        )
+    }
+
+    /// Returns the phone's network location, asking once when needed.
+    private fun coarseLocation(result: MethodChannel.Result) {
+        val read = {
+            val manager = getSystemService(Context.LOCATION_SERVICE)
+                as android.location.LocationManager
+            val location = try {
+                manager.getLastKnownLocation(
+                    android.location.LocationManager.NETWORK_PROVIDER,
+                )
+            } catch (error: SecurityException) {
+                null
+            }
+            if (location == null) {
+                result.success(null)
+            } else {
+                result.success(
+                    mapOf(
+                        "latitude" to location.latitude,
+                        "longitude" to location.longitude,
+                    ),
+                )
+            }
+        }
+        runWithPermission(
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            LOCATION_PERMISSION_REQUEST,
+            result,
+            read,
         )
     }
 
@@ -197,6 +249,64 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            "navigateTo" -> {
+                val destination = call.argument<String>("latin")?.takeIf {
+                    it.isNotBlank()
+                } ?: call.argument<String>("destination").orEmpty()
+                val mode = call.argument<String>("mode") ?: "d"
+                try {
+                    result.success(MapsBridge.navigate(this, destination, mode))
+                } catch (error: Exception) {
+                    result.error(
+                        "MAP_FAILED",
+                        error.message ?: "Directions could not open.",
+                        null,
+                    )
+                }
+            }
+
+            "searchNearby" -> {
+                val query = call.argument<String>("latin")?.takeIf {
+                    it.isNotBlank()
+                } ?: call.argument<String>("query").orEmpty()
+                try {
+                    result.success(MapsBridge.search(this, query))
+                } catch (error: Exception) {
+                    result.error(
+                        "MAP_FAILED",
+                        error.message ?: "Search could not open.",
+                        null,
+                    )
+                }
+            }
+
+            "showOnMap" -> {
+                val place = call.argument<String>("latin")?.takeIf {
+                    it.isNotBlank()
+                } ?: call.argument<String>("place").orEmpty()
+                try {
+                    result.success(MapsBridge.show(this, place))
+                } catch (error: Exception) {
+                    result.error(
+                        "MAP_FAILED",
+                        error.message ?: "The map could not open.",
+                        null,
+                    )
+                }
+            }
+
+            "shareLocation" -> {
+                try {
+                    result.success(MapsBridge.share(this))
+                } catch (error: Exception) {
+                    result.error(
+                        "SHARE_FAILED",
+                        error.message ?: "Location could not be shared.",
+                        null,
+                    )
+                }
+            }
+
             else -> result.notImplemented()
         }
     }
@@ -228,6 +338,21 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LOCATION_PERMISSION_REQUEST) {
+            val locationResult = pendingResult
+            val action = pendingAction
+            pendingResult = null
+            pendingAction = null
+            if (grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED &&
+                action != null
+            ) {
+                action()
+            } else {
+                locationResult?.success(null)
+            }
+            return
+        }
         if (requestCode == NOTIFICATION_PERMISSION_REQUEST) {
             val notificationResult = pendingNotificationResult
             pendingNotificationResult = null

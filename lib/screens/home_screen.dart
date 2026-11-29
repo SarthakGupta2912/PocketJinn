@@ -5,6 +5,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../core/app_theme.dart';
@@ -14,20 +15,46 @@ import '../controllers/voice_controller.dart';
 import '../controllers/wake_word_controller.dart';
 import '../models/contact_candidate.dart';
 import '../services/debug_command_service.dart';
+import '../services/tts_service.dart';
 import '../services/wake_settings_store.dart';
+import '../services/weather_service.dart';
 import '../screens/onboarding_screen.dart';
 import '../screens/settings_screen.dart';
 import '../widgets/app_scaffold.dart';
+import '../widgets/app_text.dart';
 import '../widgets/app_icon_button.dart';
+import '../widgets/app_card.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/brain_status_card.dart';
 import '../widgets/command_input_card.dart';
 import '../widgets/command_result_card.dart';
 import '../widgets/how_it_works_card.dart';
+import '../widgets/jinn_orb.dart';
 import '../widgets/microphone_section.dart';
 import '../widgets/recent_commands_card.dart';
 import '../widgets/responsive_body.dart';
 import '../widgets/welcome_card.dart';
+
+/// Channel used only for the phone's coarse (network) location.
+const MethodChannel weatherChannel = MethodChannel(
+  'com.Sarthak.pocket_jinn/weather',
+);
+
+/// Reads coarse location from Android, or null when permission is missing.
+Future<WeatherPosition?> coarseWeatherLocation() async {
+  try {
+    final reply = await weatherChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'coarseLocation',
+    );
+    if (reply == null) return null;
+    return WeatherPosition(
+      latitude: (reply['latitude'] as num).toDouble(),
+      longitude: (reply['longitude'] as num).toDouble(),
+    );
+  } on Object {
+    return null;
+  }
+}
 
 /// The first screen a user sees when the app opens.
 class HomeScreen extends StatefulWidget {
@@ -42,16 +69,21 @@ class _HomeScreenState extends State<HomeScreen> {
   late final AssistantController _controller;
   late final VoiceController _voiceController;
   late final WakeWordController _wakeController;
+  late final TtsService _ttsService;
   late final DebugCommandService _debugService;
 
   @override
   void initState() {
     super.initState();
+    _ttsService = TtsService();
+    unawaited(_ttsService.loadSettings());
     _controller = AssistantController(
       confirmRiskyAction: _confirmRiskyAction,
       stopVoice: _stopVoice,
       stopWake: () => _wakeController.stop(),
       tempDirectory: getApplicationSupportDirectory,
+      weather: WeatherService(locationProvider: coarseWeatherLocation),
+      onSpokenReply: (reply) => _ttsService.speak(reply),
     );
     _wakeController = WakeWordController(onWake: _startVoiceFromWake);
     _voiceController = VoiceController(
@@ -89,6 +121,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _debugService.stop();
     _wakeController.dispose();
     _voiceController.dispose();
+    _ttsService.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -119,6 +152,35 @@ class _HomeScreenState extends State<HomeScreen> {
                 const WelcomeCard(
                   wakeName: defaultWakeName,
                   statusLabel: homeStatusReady,
+                ),
+                const SizedBox(height: AppSpacing.large),
+                AppCard(
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: 180,
+                        child: GestureDetector(
+                          onTap: _stopVoice,
+                          child: JinnOrb(
+                            state: _ttsService.isSpeaking
+                                ? JinnOrbState.speaking
+                                : _voiceController.isListening
+                                ? JinnOrbState.listening
+                                : _controller.status == AssistantStatus.thinking
+                                ? JinnOrbState.thinking
+                                : JinnOrbState.idle,
+                            level: _ttsService.currentLevel,
+                          ),
+                        ),
+                      ),
+                      if (_controller.latestResult.isNotEmpty)
+                        AppText(
+                          _controller.latestResult,
+                          role: AppTextRole.caption,
+                          textAlign: TextAlign.center,
+                        ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.large),
                 BrainStatusCard(controller: _controller),
@@ -163,6 +225,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Stops microphone capture when the microphone is currently listening.
   Future<void> _stopVoice() async {
+    await _ttsService.stop();
     if (_voiceController.isListening) {
       await _voiceController.toggleMicrophone();
     }
@@ -182,6 +245,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context) => SettingsScreen(
           voiceController: _voiceController,
           wakeController: _wakeController,
+          ttsService: _ttsService,
         ),
       ),
     );

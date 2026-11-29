@@ -20,6 +20,8 @@ import '../widgets/responsive_body.dart';
 import '../widgets/section_title.dart';
 import '../widgets/wake_word_card.dart';
 import 'onboarding_screen.dart';
+import '../services/tts_service.dart';
+import 'voice_settings_screen.dart';
 
 /// Settings for Stage 3B speech recognition and name learning.
 class SettingsScreen extends StatefulWidget {
@@ -27,6 +29,7 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.voiceController,
     required this.wakeController,
+    required this.ttsService,
   });
 
   /// The same voice controller used by the home screen.
@@ -34,6 +37,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// The background wake-word detector owned by the home screen.
   final WakeWordController wakeController;
+
+  /// The offline voice output service owned by the home screen.
+  final TtsService ttsService;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -72,6 +78,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _buildEngineCard(),
                 const SizedBox(height: AppSpacing.large),
                 _buildLanguageCard(),
+                const SizedBox(height: AppSpacing.large),
+                _buildVoiceCard(),
                 const SizedBox(height: AppSpacing.large),
                 _buildTeachingCard(),
                 const SizedBox(height: AppSpacing.large),
@@ -167,6 +175,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
             settingsTeachNameNote,
             role: AppTextRole.caption,
             useMutedColor: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shows the button that opens voice and personality settings.
+  Widget _buildVoiceCard() {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionTitle(title: 'Voice and personality'),
+          const SizedBox(height: AppSpacing.small),
+          const AppText(
+            'Choose Jinn\'s voice, speed and tone, or play the voice samples.',
+            role: AppTextRole.caption,
+            useMutedColor: true,
+          ),
+          const SizedBox(height: AppSpacing.medium),
+          AppButton(
+            label: 'Open voice settings',
+            isSecondary: true,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (context) =>
+                    VoiceSettingsScreen(ttsService: widget.ttsService),
+              ),
+            ),
           ),
         ],
       ),
