@@ -77,6 +77,7 @@ class AndroidSpeechBridge(
                 val audioPath = intent.getStringExtra("audio_path")
                 val name = intent.getStringExtra("name")
                 val playPath = intent.getStringExtra("play_path")
+                val wakePlayPath = intent.getStringExtra("wake_play_path")
                 val wakePath = intent.getStringExtra("wake_path")
                 val toolCall = intent.getStringExtra("tool_call")
                 when {
@@ -91,6 +92,7 @@ class AndroidSpeechBridge(
                             mapOf("path" to wakePath),
                         )
                     !playPath.isNullOrBlank() -> playTestAudio(playPath)
+                    !wakePlayPath.isNullOrBlank() -> playTestAudio(wakePlayPath)
                     !audioPath.isNullOrBlank() ->
                         debugChannel.invokeMethod(
                             "onDebugAudioFile",
