@@ -409,15 +409,15 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     final token = ++_micToken;
     final recorder = _recorder ??= AudioRecorder();
     final audio = await recorder.startStream(
-      RecordConfig(
+      const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: wakeSampleRate,
         numChannels: 1,
-        autoGain: true,
+        autoGain: false,
         echoCancel: false,
         noiseSuppress: false,
-        androidConfig: const AndroidRecordConfig(
-          audioSource: AndroidAudioSource.voiceRecognition,
+        androidConfig: AndroidRecordConfig(
+          audioSource: AndroidAudioSource.mic,
           muteAudio: false,
         ),
       ),
@@ -480,14 +480,14 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Lifts quiet speech a little, but never amplifies silence.
+  /// Lifts quiet speech a little, but never amplifies silence or clips speech.
   void _updateGain(double rms) {
     if (rms < wakeSilenceRms) {
       _gain = 1;
       return;
     }
-    final target = 0.18 / rms;
-    final wanted = target.clamp(1.0, 6.0);
+    final target = wakeTargetRms / rms;
+    final wanted = target.clamp(1.0, wakeMaxGain);
     _gain = _gain * 0.9 + wanted * 0.1;
   }
 

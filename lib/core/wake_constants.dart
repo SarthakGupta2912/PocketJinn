@@ -132,6 +132,14 @@ const Duration wakeSilenceWarningDelay = Duration(seconds: 8);
 /// RMS below this is treated as near-silence for the warning.
 const double wakeSilenceRms = 0.0008;
 
+/// Quiet speech is lifted toward this RMS before the keyword model sees it.
+/// The verified test WAV sits near 0.09, so this keeps live audio in the same
+/// range without pushing peaks into clipping.
+const double wakeTargetRms = 0.08;
+
+/// Most the live microphone is amplified, so noise is not blown up.
+const double wakeMaxGain = 2.5;
+
 /// Title of the debug-only wake word lab.
 const String wakeLabTitle = 'Wake Word Lab';
 
