@@ -28,7 +28,8 @@ the checklist in this report follows the standing rules given in the task.
   Dart automatic gain (max 6x). Near-silence for 8 seconds sets
   "another app may be using the microphone" in the status line.
 - Microphone foreground service, foreground-only start, "Talk now" notification
-  action, chime/haptic on detection and a visible listening orb are in place.
+  action, a "Talk to Jinn" Quick Settings tile, a floating Jinn overlay button,
+  chime/haptic on detection and a visible listening orb are in place.
 - A debug-only Wake Word Lab shows live level, level at last detection,
   detection count, keyword lines, sensitivity and a 5-second WAV recorder.
 
@@ -75,6 +76,8 @@ the checklist in this report follows the standing rules given in the task.
 | Live wake, 1 m, Medium | owner spoke once | FAIL — no detection |
 | Live wake, 1 m, High | owner spoke once after sensitivity change | FAIL — no detection |
 | Live wake, 30 cm, High | owner spoke once | NOT VERIFIED — wireless ADB dropped before logcat could be read |
+| Floating Jinn button | granted overlay permission with `appops set` (test only), toggled it in help screen, went Home, tapped the button | PASS — overlay visible over Home, app opened and speech models loaded |
+| Quick Settings tile | `dumpsys package` | PARTIAL — tile service declared with `BIND_QUICK_SETTINGS_TILE`, not click-tested |
 | False triggers | quiet room observation | 0 observed outside the spoken attempts |
 | Naturalness of voice | owner listening | NOT VERIFIED — owner to listen to the 10 Voice test sentences |
 
@@ -86,8 +89,10 @@ the checklist in this report follows the standing rules given in the task.
   at High sensitivity. More tuning and a full 10-attempt session are required.
 - Speaker playback was not used as a wake test; the tablet's echo cancellation
   makes it invalid. All wake tests above used the owner's real voice.
-- Screen-off wake, a quick-settings tile and a floating overlay button are not
-  implemented. The "Talk now" notification action is the available fallback.
+- Screen-off wake was not tested. The Quick Settings tile is declared but its
+  click path was not exercised; the floating button and "Talk now" notification
+  action were tested. The overlay permission was granted on the test device
+  with `appops` only — the owner must grant it normally on their own device.
 - Offline TTS model files are not downloaded yet, so spoken replies currently
   use Android TextToSpeech. First-audio latency, RAM and duration for the
   offline engine remain NOT VERIFIED.

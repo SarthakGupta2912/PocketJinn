@@ -190,6 +190,8 @@ The current application id is `com.Sarthak.pocket_jinn`.
   fallback.
 - Added an offline TTS service using the verified sherpa-onnx API, personality
   phrases, a responsive Jinn orb and a voice/personality settings page.
+- Added a "Talk to Jinn" Quick Settings tile and a floating Jinn button as
+  fallbacks when the wake word is not heard.
 
 ## Next
 
