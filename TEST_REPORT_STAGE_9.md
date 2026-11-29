@@ -83,6 +83,49 @@ the checklist in this report follows the standing rules given in the task.
 | False triggers | quiet room observation | 0 observed outside the spoken attempts; the requested 5-minute silence/TV test was NOT VERIFIED |
 | Naturalness of voice | owner listening | NOT VERIFIED — owner to listen to the 10 Voice test sentences |
 
+## Follow-up: command and wake regression fixes
+
+The owner reported that "Hey Jinn" no longer answered, that "open Google Maps"
+did nothing, and that answers sometimes showed raw text such as
+`<start_function_call>call:turn_off_wake`.
+
+Root causes found on the device:
+
+- The 16 tool declarations plus a long system instruction filled the pinned
+  model's 1024 token window (`Input token ids are too long: 1051 >= 1024`).
+  A failed turn also left a tool call without its answer, so every later
+  command failed until restart.
+- FunctionGemma sometimes wrote a call as plain text without its `{...}` body.
+  The SDK refused that call, the raw markup reached the screen, and the
+  unmatched call poisoned the reused chat.
+- There was no tool for "open Google Maps", so the model had nothing to call.
+- The wake microphone had been switched to `VOICE_RECOGNITION` with hardware
+  auto gain plus strong software gain in Stage 9; the live signal became very
+  quiet in the room and detection stopped.
+
+Fixes applied and verified:
+
+| Test | How it was run | Result |
+| --- | --- | --- |
+| Short tool declarations and one-turn tool loop | rebuild, install, five commands in a row | PASS - no context-limit error, no chat poisoning |
+| Raw FunctionGemma call without a body | unit tests in `raw_tool_call_test.dart` | PASS - call is run, markup is stripped, chat is reset |
+| `battery level` | debug text broadcast | PASS - "The battery is 76 percent and not charging." |
+| `what time is it` | debug text broadcast | PASS - "The current time is 6:44 PM on Sunday, 29 November 2026." |
+| `what is three plus two` | debug text broadcast | PASS - "The answer is 5." |
+| `set an alarm for 7 am` | debug text broadcast | PASS - clock opened at 07:00 |
+| `open google maps` | debug text broadcast | PASS - new `open_app` tool opened Google Maps |
+| Wake WAV fed to the detector | debug `--es wake_path /sdcard/wake_hey_jinn.wav` | PASS - `Wake detected: HEY JIN` in about 1.3 s |
+| Live wake with the owner's voice | not run in this follow-up | NOT VERIFIED - owner must repeat the 30 cm and 1 m rounds |
+| Wake from speaker playback | debug `--es wake_play_path`, normal and loud WAV | NOT VERIFIED - no detection, but the microphone picks up distorted speaker audio, so this is not a valid live test |
+
+The tiny 270M model still refuses some plain questions (it answered "I cannot
+provide current time information" with a full tool list). Exact time, sum,
+alarm and open-app phrases are therefore answered by small tested rules in
+`command_shortcuts.dart` before the model is called; every other command still
+goes to FunctionGemma. The wake path now uses the default Android microphone
+with hardware auto gain off and a mild software lift (maximum 2.5x), which is
+closer to the pre-Stage-9 path that used to work.
+
 ## Honest limits
 
 - The target of at least 8 detections in 10 normal-voice attempts with no more

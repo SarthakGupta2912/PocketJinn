@@ -195,6 +195,11 @@ The current application id is `com.Sarthak.pocket_jinn`.
 
 ## Next
 
+- Ask the owner to repeat "Hey Jinn" at 30 cm and 1 m, in the foreground and
+  with the app swiped away, after the microphone-path fix. The detector still
+  works on a fed WAV, but no new live spoken round has been done.
+- Ask the owner to say the time, a sum, an alarm and "open Google Maps" aloud
+  to confirm the typed-command fixes also work through speech recognition.
 - Finish the live wake tuning with the owner: the 1 m attempts failed at both
   Medium and High, so the 8/10 target is not met yet.
 - Ask the owner to unlock the tablet (or temporarily set Screen lock to None)
@@ -208,7 +213,11 @@ The current application id is `com.Sarthak.pocket_jinn`.
 
 ## Known issues
 
-- No real human voice or noisy-room wake test has been done yet.
+- No real human voice or noisy-room wake test has been done since the
+  microphone-path fix; the owner must repeat the live rounds.
+- The 270M model can still refuse plain questions. Exact time, sum, alarm and
+  open-app phrases use small local rules; all other commands still go to the
+  model.
 - Playing a WAV through the tablet speaker did not trigger the wake listener;
   the live microphone path therefore still needs a spoken test.
 - The test tablet has no SIM and no mobile network, so a real connected call
