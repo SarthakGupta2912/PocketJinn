@@ -74,7 +74,7 @@ the checklist in this report follows the standing rules given in the task.
 | Live wake, 30 cm, Medium | owner spoke "Hey Jinn", logcat watched | PASS — `Wake detected: HEY JIN`, orb turned green |
 | Live wake, 1 m, Medium | owner spoke once | FAIL — no detection |
 | Live wake, 1 m, High | owner spoke once after sensitivity change | FAIL — no detection |
-| Live wake, 30 cm, High | owner spoke once | See final logcat entry below |
+| Live wake, 30 cm, High | owner spoke once | NOT VERIFIED — wireless ADB dropped before logcat could be read |
 | False triggers | quiet room observation | 0 observed outside the spoken attempts |
 | Naturalness of voice | owner listening | NOT VERIFIED — owner to listen to the 10 Voice test sentences |
 
