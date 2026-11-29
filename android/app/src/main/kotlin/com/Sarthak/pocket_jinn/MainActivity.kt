@@ -307,6 +307,19 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+            "openApp" -> {
+                val app = call.argument<String>("app").orEmpty()
+                try {
+                    result.success(AppBridge.open(this, app))
+                } catch (error: Exception) {
+                    result.error(
+                        "APP_FAILED",
+                        error.message ?: "The app could not open.",
+                        null,
+                    )
+                }
+            }
+
             else -> result.notImplemented()
         }
     }

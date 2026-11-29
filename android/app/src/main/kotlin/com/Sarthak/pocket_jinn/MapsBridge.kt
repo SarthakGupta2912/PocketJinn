@@ -212,14 +212,24 @@ object MapsBridge {
 
     /// Launches now when on screen; otherwise posts a tap-to-open notification.
     /// Android 12 blocks a background app from opening another app's activity.
+    ///
+    /// The optional channel, title and id let the app tool reuse the same
+    /// background-safe handoff without sharing the map notification.
     fun openOrNotify(
         context: Context,
         intent: Intent,
         onScreenMessage: String,
         backgroundMessage: String,
+        channelId: String = CHANNEL_ID,
+        channelName: String = "Map links",
+        channelDescription: String = "Opens the map you asked for.",
+        notificationTitle: String = "Tap to open the map",
+        notificationId: Int = NOTIFICATION_ID,
+        notificationIcon: Int = android.R.drawable.ic_menu_mylocation,
+        tapMessage: String = "Tap the map notification to open it.",
     ): String {
         if (context.packageManager.resolveActivity(intent, 0) == null) {
-            throw IllegalStateException("No app can open this map link.")
+            throw IllegalStateException("No app can open this link.")
         }
         if (WakeBridge.isVisible) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -229,26 +239,26 @@ object MapsBridge {
         val manager = context.getSystemService(NotificationManager::class.java)
             ?: throw IllegalStateException("Notifications are unavailable.")
         val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Map links",
+            channelId,
+            channelName,
             NotificationManager.IMPORTANCE_HIGH,
         )
-        channel.description = "Opens the map you asked for."
+        channel.description = channelDescription
         manager.createNotificationChannel(channel)
         val tap = PendingIntent.getActivity(
             context,
-            NOTIFICATION_ID,
+            notificationId,
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = Notification.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("Tap to open the map")
+        val notification = Notification.Builder(context, channelId)
+            .setSmallIcon(notificationIcon)
+            .setContentTitle(notificationTitle)
             .setContentText(backgroundMessage)
             .setContentIntent(tap)
             .setAutoCancel(true)
             .build()
-        manager.notify(NOTIFICATION_ID, notification)
-        return "Tap the map notification to open it."
+        manager.notify(notificationId, notification)
+        return tapMessage
     }
 }
