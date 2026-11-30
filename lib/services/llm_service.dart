@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 
+import '../core/personality_constants.dart';
 import '../models/tool_call.dart';
 import '../tools/base_tool.dart';
 import 'command_shortcuts.dart';
@@ -41,6 +42,13 @@ class LlmService {
   InferenceModel? _model;
   InferenceChat? _chat;
 
+  /// True when the next command must start from a brand-new native chat.
+  ///
+  /// `clearHistory()` alone leaves a pending tool call in the litertlm session
+  /// on this device, so the next command is mistaken for a tool response and
+  /// the turn is cancelled. A full close and reopen is the reliable reset.
+  bool _needsFreshChat = false;
+
   /// Model folder name used by the catalog installer on this device.
   static const String _installedModelName = 'functiongemma-270m-it';
 
@@ -71,7 +79,12 @@ class LlmService {
     // The 270M model has a 1024 token window and its native session keeps the
     // whole transcript. Start over before it fills up so a long conversation
     // cannot fail with a context-limit error on the next command.
-    if ((_chat?.currentTokens ?? 0) > 600) await resetConversation();
+    if (_needsFreshChat) {
+      _needsFreshChat = false;
+      await resetConversation();
+    } else if ((_chat?.currentTokens ?? 0) > 600) {
+      await resetConversation();
+    }
     final chat = _chat;
     if (chat == null) throw StateError('The local model is not ready.');
     final fullCommand = extraContext.isEmpty
@@ -120,32 +133,38 @@ class LlmService {
       try {
         result = await onToolCall(leaked);
       } finally {
-        await resetConversation();
+        // The half-written call is already in the chat history, so the next
+        // command must start from a fresh chat.
+        _needsFreshChat = true;
       }
       return LlmAnswer(text: '', toolCall: call, toolResult: result);
     }
 
     if (call != null) {
       // The native session keeps the call and its result, and the small model
-      // has no room for another command on top of them. Start fresh so the
-      // next command cannot hit the context limit.
-      await resetConversation();
+      // has no room for another command on top of them. Reopen before the
+      // next command so the pending call cannot swallow it.
+      _needsFreshChat = true;
     }
     return LlmAnswer(text: _cleanText(raw), toolCall: call, toolResult: result);
   }
 
   /// Recreates the chat so a failed or malformed turn cannot poison the next.
   Future<void> resetConversation() async {
-    final chat = _chat;
-    if (chat == null) return;
+    if (_chat == null) return;
     try {
-      await chat.clearHistory();
-      return;
+      await _chat?.close();
     } on Object catch (error) {
-      if (kDebugMode) debugPrint('Chat reset failed: $error');
+      if (kDebugMode) debugPrint('Chat close failed: $error');
     }
+    _chat = null;
     try {
-      await close();
+      await _model?.close();
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('Model close failed: $error');
+    }
+    _model = null;
+    try {
       await _openChat(_pinnedVariant());
     } on Object catch (error) {
       if (kDebugMode) debugPrint('Chat reopen failed: $error');
@@ -191,10 +210,7 @@ class LlmService {
       maxOutputTokens: 128,
       // Keep this short: every tool schema already counts toward the small
       // 1024 token window of the pinned model.
-      systemInstruction:
-          'Use a tool for the time, battery, weather, alarms, maps, nearby '
-          'places, apps, calls, messages, sums and location. Answer briefly '
-          'when no tool fits.',
+      systemInstruction: jinnSystemPrompt,
     );
   }
 
