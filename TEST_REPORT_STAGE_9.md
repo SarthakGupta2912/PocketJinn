@@ -1,10 +1,10 @@
 # Stage 9 test report — wake word, weather, maps and voice
 
-Date: 29 November 2026
+Date: 30 November 2026 (Stage 9 plus the wake and voice follow-ups)
 Device: Samsung SM-T865 (Galaxy Tab S6), Android 12, wireless ADB
 App id: `com.Sarthak.pocket_jinn`, debug build installed with `adb install -r`
 Build checks: `dart format .` clean, `flutter analyze` no issues, `flutter test`
-72/72 pass, `flutter build apk --debug` succeeds.
+95/95 pass, `flutter build apk --debug` succeeds.
 
 Note: `AGENTS.md` does not exist in this repository or its parent folders, so
 the checklist in this report follows the standing rules given in the task.
@@ -23,10 +23,12 @@ the checklist in this report follows the standing rules given in the task.
   hey jin, hey djinn, hey jeen.
 - One Sensitivity slider controls both boosting score and trigger threshold:
   Low 1.5 / 0.40, Medium 3.0 / 0.25 (default), High 4.5 / 0.12.
-- Capture uses `AndroidAudioSource.voiceRecognition`, 16 kHz mono PCM16,
-  `autoGain: true`, echo cancellation and noise suppression off, plus a small
-  Dart automatic gain (max 6x). Near-silence for 8 seconds sets
-  "another app may be using the microphone" in the status line.
+- Capture now uses the default Android microphone, 16 kHz mono PCM16, hardware
+  auto gain off, echo cancellation and noise suppression off, plus a Dart gain
+  that targets RMS 0.10 (max 3.0x). The earlier `voiceRecognition` source with
+  hardware auto gain and a 6x software lift made live speech too quiet and was
+  reverted. Near-silence for 8 seconds sets "another app may be using the
+  microphone" in the status line.
 - Microphone foreground service, foreground-only start, "Talk now" notification
   action, a "Talk to Jinn" Quick Settings tile, a floating Jinn overlay button,
   chime/haptic on detection and a visible listening orb are in place.
@@ -125,6 +127,32 @@ alarm and open-app phrases are therefore answered by small tested rules in
 goes to FunctionGemma. The wake path now uses the default Android microphone
 with hardware auto gain off and a mild software lift (maximum 2.5x), which is
 closer to the pre-Stage-9 path that used to work.
+
+## Follow-up: positive voice and wake retry
+
+The owner asked for the wake word to answer consistently without a long gap,
+for help replies to stay positive, and for a voice that feels unique but as
+easy as Google Assistant or Siri.
+
+| Test | How it was run | Result |
+| --- | --- | --- |
+| Positive help reply | debug text `help` | PASS - "I can tell the time, ... What would you like to try?" |
+| Greeting and thanks | debug text `hello`, `thank you` | PASS - local reply, no model call |
+| Positive fallback | unit tests in `personality_text_test.dart` | PASS - a model refusal becomes a helpful sentence |
+| Compact system prompt | rebuild, install, debug text `battery level` | PASS - no `1076 >= 1024` overflow |
+| Chat reset after a tool turn | `open google maps`, then `battery level` | PASS - the second command was answered |
+| Synthetic "Hey Jinn" fed to the detector | Windows SAPI WAV, `--es wake_path /sdcard/hey_jinn.wav` | PASS - `Wake detected: HEY JIN` in about 1.3 s |
+| Second wake after a silent turn | two fed WAVs 8 s apart | PASS - both detected; the 4 s no-speech timer re-arms the detector |
+| Owner's 120 s capture | pulled `files/wake_owner_capture.wav`, KWS at 1x/1.5x/2x/3x gain, ASR on four 5-6 s segments | NOT VERIFIED - no keyword hit and every transcript was empty, so this capture is not usable as a wake sample |
+| Live wake with the owner's voice after the gain change | not run in this follow-up | NOT VERIFIED - owner must speak the rounds |
+| 10-minute false-trigger check after the gain change | quiet room, `logcat -s flutter:I` counted | PENDING |
+
+The wake gain now targets RMS 0.10 with a 3.0x cap and adapts in 0.3 steps, so
+a short, quiet "Hey Jinn" is lifted sooner. The repeat delay is 2 s, and the
+assistant closes a silent follow-up after 4 s instead of the old 30 s maximum,
+which removes most of the "needs a gap" wait. The model prompt is a compact
+3-line block in `personality_constants.dart`; the earlier longer personality
+text pushed a plain `battery level` over the 1024 token window.
 
 ## Honest limits
 

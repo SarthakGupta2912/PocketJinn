@@ -29,7 +29,7 @@ The current application id is `com.Sarthak.pocket_jinn`.
 | 6 | History, speech output and polish | Not started |
 | 7 | Optional smart fallback agent | Not started |
 | 8 | Always-on assistant and broad tool abilities | Parts 1–3 implemented, device tested; screen-off/reboot checks pending |
-| 9 | Wake word, weather, maps and human-like voice | Implemented; live wake tuning incomplete, voice samples pending owner |
+| 9 | Wake word, weather, maps and human-like voice | Implemented; wake retry and positive voice fixed; live wake rounds pending owner |
 
 ## What exists now
 
@@ -182,22 +182,29 @@ The current application id is `com.Sarthak.pocket_jinn`.
 - Kept the official sherpa-onnx open-vocabulary KWS model and generated the
   keyword file at runtime from the chosen wake name, its five mishearing
   variants and one Low/Medium/High sensitivity slider.
-- Switched wake capture to `voiceRecognition` source with automatic gain and a
-  silent-microphone warning, added a debug Wake Word Lab, chime/haptic and a
-  "Talk now" notification action.
+- Uses the default Android microphone with hardware auto gain off, a 0.10 RMS
+  target and a 3.0x software cap so quiet speech reaches the keyword model.
+  A silent follow-up now closes after 4 s instead of 30 s, so the wake word is
+  ready again quickly. A debug Wake Word Lab, silent-microphone warning,
+  chime/haptic and "Talk now" notification action are in place.
 - Added live Open-Meteo weather with coarse location, JSON cache and age
   wording, and four map/navigation tools with a background-safe notification
   fallback.
 - Added an offline TTS service using the verified sherpa-onnx API, personality
   phrases, a responsive Jinn orb and a voice/personality settings page.
+- Help, greetings, thanks and identity now answer locally with positive,
+  unique lines; a model refusal is replaced by a helpful fallback. The model
+  prompt is a compact 3-line block so a plain command no longer overflows the
+  1024 token window, and the chat is fully reopened after every tool turn.
 - Added a "Talk to Jinn" Quick Settings tile and a floating Jinn button as
   fallbacks when the wake word is not heard.
 
 ## Next
 
 - Ask the owner to repeat "Hey Jinn" at 30 cm and 1 m, in the foreground and
-  with the app swiped away, after the microphone-path fix. The detector still
-  works on a fed WAV, but no new live spoken round has been done.
+  with the app swiped away, after the new gain and 4 s retry gap. The detector
+  still works on a fed WAV, but the owner's 120 s capture contained no
+  intelligible wake phrase, so no new live spoken round has been done.
 - Ask the owner to say the time, a sum, an alarm and "open Google Maps" aloud
   to confirm the typed-command fixes also work through speech recognition.
 - Finish the live wake tuning with the owner: the 1 m attempts failed at both
@@ -213,8 +220,10 @@ The current application id is `com.Sarthak.pocket_jinn`.
 
 ## Known issues
 
-- No real human voice or noisy-room wake test has been done since the
-  microphone-path fix; the owner must repeat the live rounds.
+- No real human voice or noisy-room wake test has been done since the new gain
+  and retry gap; the owner must repeat the live rounds. The saved 120 s capture
+  produced no keyword hit at any gain and every ASR segment was empty, so it
+  cannot be used as a wake sample.
 - The 270M model can still refuse plain questions. Exact time, sum, alarm and
   open-app phrases use small local rules; all other commands still go to the
   model.
