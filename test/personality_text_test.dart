@@ -139,6 +139,12 @@ void main() {
       expect(conversationalReply('thank you jinn'), jinnThanksReply);
     });
 
+    test('Hinglish help and identity get a positive reply', () {
+      expect(conversationalReply('aap kya kar sakte ho'), jinnHelpReply);
+      expect(conversationalReply('tum kya kar sakte ho'), jinnHelpReply);
+      expect(conversationalReply('aap kaun ho'), jinnIdentityReply);
+    });
+
     test('a refusal becomes the positive fallback', () {
       expect(positiveReply('I am sorry, I cannot do that.'), jinnFallbackReply);
       expect(positiveReply('I do not have access.'), jinnFallbackReply);

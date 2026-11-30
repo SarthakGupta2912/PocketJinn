@@ -68,7 +68,8 @@ String? conversationalReply(String command) {
   if (text.isEmpty) return null;
   if (RegExp(
     r'^(help|what can you do|what can you help with|how can you help|'
-    r'what are your abilities|what are you good at)\??$',
+    r'what are your abilities|what are you good at|'
+    r'(aap|tum|tu) kya kar sakte ho|kya kya kar sakte ho)\??$',
   ).hasMatch(text)) {
     return jinnHelpReply;
   }
@@ -86,7 +87,8 @@ String? conversationalReply(String command) {
     return jinnThanksReply;
   }
   if (RegExp(
-    r'^(who are you|what is your name|what.s your name|tum kaun ho)\??$',
+    r'^(who are you|what is your name|what.s your name|tum kaun ho|'
+    r'aap kaun ho|tumhara naam kya hai)\??$',
   ).hasMatch(text)) {
     return jinnIdentityReply;
   }
