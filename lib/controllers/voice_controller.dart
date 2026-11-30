@@ -68,6 +68,8 @@ class VoiceController extends ChangeNotifier {
   int teachingSample = 0;
   final List<String> _taughtNames = <String>[];
   Timer? _maximumListenTimer;
+  Timer? _noSpeechTimer;
+  bool _heardSpeech = false;
   bool _isDisposed = false;
 
   /// True while the microphone is recording speech.
@@ -123,6 +125,7 @@ class VoiceController extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _maximumListenTimer?.cancel();
+    _noSpeechTimer?.cancel();
     for (final engine in _engines.values) {
       unawaited(engine.dispose());
     }
@@ -149,7 +152,14 @@ class VoiceController extends ChangeNotifier {
       );
       status = VoiceStatus.listening;
       message = voiceListeningHint;
+      _heardSpeech = false;
       _maximumListenTimer = Timer(voiceMaxListeningDuration, _handleSpeechEnd);
+      // If nothing is said after a wake, stop quickly so the wake word starts
+      // listening again instead of making the user wait for the full timeout.
+      _noSpeechTimer?.cancel();
+      _noSpeechTimer = Timer(voiceNoSpeechTimeout, () {
+        if (!_heardSpeech) _handleSpeechEnd();
+      });
     } on Object {
       status = VoiceStatus.idle;
       message = voiceUnavailableMessage;
@@ -190,6 +200,7 @@ class VoiceController extends ChangeNotifier {
     if (status != VoiceStatus.listening) return;
     status = VoiceStatus.finishing;
     _maximumListenTimer?.cancel();
+    _noSpeechTimer?.cancel();
     message = voiceFinishingMessage;
     _notify();
 

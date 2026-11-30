@@ -15,6 +15,7 @@ class DebugCommandService {
     required this.onText,
     required this.onName,
     this.onWakeFile,
+    this.onRecordWake,
     this.onToolCall,
   });
 
@@ -26,6 +27,9 @@ class DebugCommandService {
 
   /// Called with a WAV path pushed to the device for the wake detector.
   final Future<void> Function(String path)? onWakeFile;
+
+  /// Called with a path where raw microphone audio should be saved.
+  final void Function(String path, int seconds)? onRecordWake;
 
   /// Called with a name to check in the contact matcher.
   final Future<void> Function(String name) onName;
@@ -57,6 +61,14 @@ class DebugCommandService {
     if (call.method == 'onDebugWakeFile') {
       final path = arguments?['path'] as String?;
       if (path != null && path.isNotEmpty) await onWakeFile?.call(path);
+      return;
+    }
+    if (call.method == 'onDebugRecordWake') {
+      final path = arguments?['path'] as String?;
+      if (path != null && path.isNotEmpty) {
+        final seconds = arguments?['seconds'] as int? ?? 60;
+        onRecordWake?.call(path, seconds);
+      }
       return;
     }
     if (call.method == 'onDebugCommand') {

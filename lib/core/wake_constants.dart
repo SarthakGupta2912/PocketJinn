@@ -38,7 +38,7 @@ const double wakeKeywordThreshold = 0.25;
 const int wakeSampleRate = 16000;
 
 /// How long to ignore a second detection after one wake.
-const Duration wakeRepeatDelay = Duration(seconds: 4);
+const Duration wakeRepeatDelay = Duration(seconds: 2);
 
 /// How long to wait for the app to open before the detector resumes.
 const Duration wakeOpenTimeout = Duration(seconds: 20);
@@ -133,12 +133,12 @@ const Duration wakeSilenceWarningDelay = Duration(seconds: 8);
 const double wakeSilenceRms = 0.0008;
 
 /// Quiet speech is lifted toward this RMS before the keyword model sees it.
-/// The verified test WAV sits near 0.09, so this keeps live audio in the same
-/// range without pushing peaks into clipping.
-const double wakeTargetRms = 0.08;
+/// The owner's captured voice peaks near 0.23 but its speech frames sit near
+/// 0.08. Lifting them to 0.10 keeps the keyword model in its trained range.
+const double wakeTargetRms = 0.10;
 
 /// Most the live microphone is amplified, so noise is not blown up.
-const double wakeMaxGain = 2.5;
+const double wakeMaxGain = 3.0;
 
 /// Title of the debug-only wake word lab.
 const String wakeLabTitle = 'Wake Word Lab';

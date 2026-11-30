@@ -111,14 +111,16 @@ class _WakeWorker {
   /// Feeds a pushed WAV in real time for microphone-free wake tests.
   Future<void> _feedFile(String path) async {
     final spotter = _spotter;
-    final stream = _stream;
-    if (spotter == null || stream == null) return;
+    if (spotter == null) return;
     try {
       final wave = sherpa.readWave(path);
       _recreateStream();
-      final stream = _stream!;
       const chunkSize = 1280;
       for (var index = 0; index < wave.samples.length; index += chunkSize) {
+        // A detection makes the controller pause and reset the stream, so read
+        // the current stream again instead of feeding a freed native object.
+        final stream = _stream;
+        if (stream == null) break;
         final end = index + chunkSize < wave.samples.length
             ? index + chunkSize
             : wave.samples.length;

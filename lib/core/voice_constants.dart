@@ -40,6 +40,10 @@ const double voiceVadBufferSeconds = 30;
 /// Maximum length of one voice command before recording stops itself.
 const Duration voiceMaxListeningDuration = Duration(seconds: 30);
 
+/// How long to wait for the first word after a wake. When nothing is said the
+/// microphone closes quickly and the wake word starts listening again.
+const Duration voiceNoSpeechTimeout = Duration(seconds: 4);
+
 /// Quietest average volume of a detected segment treated as real speech.
 const double voiceMinSpeechLevel = 0.01;
 

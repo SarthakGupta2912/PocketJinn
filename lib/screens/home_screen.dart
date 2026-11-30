@@ -97,6 +97,10 @@ class _HomeScreenState extends State<HomeScreen> {
       onText: _controller.ask,
       onName: _voiceController.checkName,
       onWakeFile: _wakeController.feedDebugWakeFile,
+      onRecordWake: (path, seconds) => _wakeController.recordDebugWav(
+        path,
+        length: Duration(seconds: seconds),
+      ),
       onToolCall: _controller.runDebugToolCall,
     );
     _debugService.start();

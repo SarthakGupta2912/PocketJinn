@@ -24,6 +24,11 @@ extension VoiceControllerHelpers on VoiceController {
 
   /// Shows live words without rebuilding for the same text twice.
   void _showPartialText(String text) {
+    if (text.trim().isNotEmpty) {
+      _heardSpeech = true;
+      _noSpeechTimer?.cancel();
+      _noSpeechTimer = null;
+    }
     if (text == transcript) return;
     transcript = text;
     _notify();

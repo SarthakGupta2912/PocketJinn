@@ -3,6 +3,7 @@
 // foreground service alive, and hands a detected wake to the voice controller.
 
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
@@ -100,6 +101,66 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
   DateTime? _silenceStarted;
   bool _micBlocked = false;
   double _gain = 1;
+  bool _debugRecording = false;
+  String? _debugRecordPath;
+  final List<int> _debugPcm = <int>[];
+  Timer? _debugRecordTimer;
+
+  /// Saves a short raw microphone WAV so a missed wake can be replayed through
+  /// the same detector offline. Debug-only, never called from the UI.
+  void recordDebugWav(
+    String path, {
+    Duration length = const Duration(seconds: 8),
+  }) {
+    _debugRecordTimer?.cancel();
+    _debugPcm.clear();
+    _debugRecordPath = path;
+    _debugRecording = true;
+    _debugRecordTimer = Timer(length, _finishDebugRecording);
+  }
+
+  /// Wraps the captured PCM samples in a 16 kHz mono WAV header.
+  void _finishDebugRecording() {
+    _debugRecording = false;
+    final path = _debugRecordPath;
+    _debugRecordPath = null;
+    if (path == null) return;
+    final data = _debugPcm.toList();
+    _debugPcm.clear();
+    try {
+      File(path).writeAsBytesSync(_wrapPcm(data), flush: true);
+      if (kDebugMode) {
+        debugPrint('Wake mic capture saved: $path (${data.length} bytes)');
+      }
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('Wake mic capture failed: $error');
+    }
+  }
+
+  List<int> _wrapPcm(List<int> data) {
+    final header = ByteData(44);
+
+    void label(int offset, String value) {
+      for (var index = 0; index < value.length; index++) {
+        header.setUint8(offset + index, value.codeUnitAt(index));
+      }
+    }
+
+    label(0, 'RIFF');
+    header.setUint32(4, 36 + data.length, Endian.little);
+    label(8, 'WAVE');
+    label(12, 'fmt ');
+    header.setUint32(16, 16, Endian.little);
+    header.setUint16(20, 1, Endian.little);
+    header.setUint16(22, 1, Endian.little);
+    header.setUint32(24, wakeSampleRate, Endian.little);
+    header.setUint32(28, wakeSampleRate * 2, Endian.little);
+    header.setUint16(32, 2, Endian.little);
+    header.setUint16(34, 16, Endian.little);
+    label(36, 'data');
+    header.setUint32(40, data.length, Endian.little);
+    return <int>[...header.buffer.asUint8List(), ...data];
+  }
 
   /// True when the user left the wake word switched on.
   bool get isEnabled => _isEnabled;
@@ -459,6 +520,9 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
       samples[index] = sample;
     }
     final rms = sqrt(sum / count);
+    if (_debugRecording && _debugPcm.length < 4000000) {
+      _debugPcm.addAll(bytes);
+    }
     _updateGain(rms);
     if (_gain != 1) {
       for (var index = 0; index < count; index++) {
@@ -488,7 +552,9 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     }
     final target = wakeTargetRms / rms;
     final wanted = target.clamp(1.0, wakeMaxGain);
-    _gain = _gain * 0.9 + wanted * 0.1;
+    // Adapt faster than before: a short "hey jinn" is under a second, so a
+    // slow gain ramp left the first syllable too quiet for the keyword model.
+    _gain = _gain * 0.7 + wanted * 0.3;
   }
 
   /// Warns after a long run of near-silence, which can mean a mic conflict.
