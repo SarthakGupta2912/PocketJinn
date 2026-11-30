@@ -120,6 +120,7 @@ class AssistantController extends ChangeNotifier {
         extraContext: _contactContext(candidates),
       );
       latestResult = _displayAnswer(answer);
+      if (kDebugMode) debugPrint('Reply: $latestResult');
       if (onSpokenReply != null) {
         unawaited(onSpokenReply!(latestResult));
       }
@@ -205,6 +206,7 @@ class AssistantController extends ChangeNotifier {
   /// Shows a fixed, positive reply without waking the local model.
   void _showReply(String command, String reply) {
     latestResult = reply;
+    if (kDebugMode) debugPrint('Reply: $reply');
     if (onSpokenReply != null) unawaited(onSpokenReply!(reply));
     history.insert(0, AssistantHistoryItem(command: command, result: reply));
     status = AssistantStatus.ready;
