@@ -76,6 +76,16 @@ class LlmService {
     required Future<Map<String, dynamic>> Function(ToolCall) onToolCall,
     String extraContext = '',
   }) async {
+    final fullCommand = extraContext.isEmpty
+        ? command
+        : '$command\n$extraContext';
+    // Small local rules do not need the model, so answer them before paying
+    // for a chat reopen.
+    final shortcut = commandShortcut(fullCommand);
+    if (shortcut != null) {
+      final result = await onToolCall(shortcut);
+      return LlmAnswer(text: '', toolCall: shortcut, toolResult: result);
+    }
     // The 270M model has a 1024 token window and its native session keeps the
     // whole transcript. Start over before it fills up so a long conversation
     // cannot fail with a context-limit error on the next command.
@@ -87,14 +97,6 @@ class LlmService {
     }
     final chat = _chat;
     if (chat == null) throw StateError('The local model is not ready.');
-    final fullCommand = extraContext.isEmpty
-        ? command
-        : '$command\n$extraContext';
-    final shortcut = commandShortcut(fullCommand);
-    if (shortcut != null) {
-      final result = await onToolCall(shortcut);
-      return LlmAnswer(text: '', toolCall: shortcut, toolResult: result);
-    }
     await chat.addQueryChunk(Message.text(text: fullCommand, isUser: true));
     final text = StringBuffer();
     ToolCall? call;
