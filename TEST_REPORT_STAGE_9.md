@@ -143,16 +143,23 @@ easy as Google Assistant or Siri.
 | Chat reset after a tool turn | `open google maps`, then `battery level` | PASS - the second command was answered |
 | Synthetic "Hey Jinn" fed to the detector | Windows SAPI WAV, `--es wake_path /sdcard/hey_jinn.wav` | PASS - `Wake detected: HEY JIN` in about 1.3 s |
 | Second wake after a silent turn | two fed WAVs 8 s apart | PASS - both detected; the 4 s no-speech timer re-arms the detector |
+| Three consecutive wakes | three fed WAVs 8-9 s apart on the final build | PASS - 3/3 detected in 1.3-1.4 s each, no extra gap |
+| Exact 100 ms audio blocks | recorder buffers re-cut to 1600 PCM16 samples before the worker | PASS - live mic `Wake audio chunk 200 rms 0.074727 gain 1.28`, and KWS still detects a fed WAV at 1600-sample chunks |
+| Hinglish help and identity | debug text `aap kya kar sakte ho`, `aap kaun ho` | PASS - the positive local reply appeared in the debug `Reply:` log |
 | Owner's 120 s capture | pulled `files/wake_owner_capture.wav`, KWS at 1x/1.5x/2x/3x gain, ASR on four 5-6 s segments | NOT VERIFIED - no keyword hit and every transcript was empty, so this capture is not usable as a wake sample |
 | Live wake with the owner's voice after the gain change | not run in this follow-up | NOT VERIFIED - owner must speak the rounds |
-| 10-minute false-trigger check after the gain change | quiet room, `logcat -s flutter:I` counted | PENDING |
+| 10-minute false-trigger check after the gain change | quiet room, `logcat -s flutter:I` counted; 75 chunk logs over the full window | PASS - 0 detections in 10 minutes, within the 1-per-10-minute target |
+| Screen-off wake | device locked during the quiet-room check | NOT VERIFIED - a cold start while the keyguard was up briefly produced silent mic data (`appops` reject), so the owner must start the app unlocked and then test with the screen off |
 
 The wake gain now targets RMS 0.10 with a 3.0x cap and adapts in 0.3 steps, so
 a short, quiet "Hey Jinn" is lifted sooner. The repeat delay is 2 s, and the
 assistant closes a silent follow-up after 4 s instead of the old 30 s maximum,
 which removes most of the "needs a gap" wait. The model prompt is a compact
 3-line block in `personality_constants.dart`; the earlier longer personality
-text pushed a plain `battery level` over the 1024 token window.
+text pushed a plain `battery level` over the 1024 token window. The mic stream
+is re-cut into exact 100 ms blocks; the earlier uneven recorder buffers were
+80 ms each. Debug builds now print each final reply so device checks are
+possible even when the keyguard covers the UI.
 
 ## Honest limits
 

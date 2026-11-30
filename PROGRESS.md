@@ -184,18 +184,21 @@ The current application id is `com.Sarthak.pocket_jinn`.
   variants and one Low/Medium/High sensitivity slider.
 - Uses the default Android microphone with hardware auto gain off, a 0.10 RMS
   target and a 3.0x software cap so quiet speech reaches the keyword model.
-  A silent follow-up now closes after 4 s instead of 30 s, so the wake word is
-  ready again quickly. A debug Wake Word Lab, silent-microphone warning,
-  chime/haptic and "Talk now" notification action are in place.
+  The uneven recorder buffers are re-cut into exact 100 ms blocks. A silent
+  follow-up now closes after 4 s instead of 30 s, so the wake word is ready
+  again quickly. A debug Wake Word Lab, silent-microphone warning, chime/haptic
+  and "Talk now" notification action are in place. Three fed WAVs in a row all
+  detected, and a quiet room produced 0 false triggers in 10 minutes.
 - Added live Open-Meteo weather with coarse location, JSON cache and age
   wording, and four map/navigation tools with a background-safe notification
   fallback.
 - Added an offline TTS service using the verified sherpa-onnx API, personality
   phrases, a responsive Jinn orb and a voice/personality settings page.
 - Help, greetings, thanks and identity now answer locally with positive,
-  unique lines; a model refusal is replaced by a helpful fallback. The model
-  prompt is a compact 3-line block so a plain command no longer overflows the
-  1024 token window, and the chat is fully reopened after every tool turn.
+  unique lines, including Hinglish "aap kya kar sakte ho". A model refusal is
+  replaced by a helpful fallback. The model prompt is a compact 3-line block so
+  a plain command no longer overflows the 1024 token window, and the chat is
+  fully reopened after every tool turn. Debug builds print each final reply.
 - Added a "Talk to Jinn" Quick Settings tile and a floating Jinn button as
   fallbacks when the wake word is not heard.
 
