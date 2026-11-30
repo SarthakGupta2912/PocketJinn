@@ -88,6 +88,9 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
   int _micToken = 0;
   int _chunkCount = 0;
 
+  /// Raw PCM waiting to be cut into exact 100 ms blocks for the worker.
+  final List<int> _pendingPcm = <int>[];
+
   /// Live values for the debug lab screen.
   final ValueNotifier<WakeLabInfo> lab = ValueNotifier<WakeLabInfo>(
     const WakeLabInfo(),
@@ -497,6 +500,7 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
   /// Stops the microphone without touching the loaded worker.
   Future<void> _stopMicrophone() async {
     _micToken++;
+    _pendingPcm.clear();
     await _audioSubscription?.cancel();
     _audioSubscription = null;
     try {
@@ -506,11 +510,25 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Converts one PCM chunk, lifts quiet voices and sends it to the worker.
+  /// Cuts the recorder's uneven buffers into exact 100 ms PCM16 blocks.
   void _handleAudioChunk(Uint8List bytes) {
     if (_isPaused || !_isRunning || _workerPort == null) return;
+    if (bytes.isEmpty) return;
+    if (_debugRecording && _debugPcm.length < 4000000) {
+      _debugPcm.addAll(bytes);
+    }
+    _pendingPcm.addAll(bytes);
+    const blockBytes = wakeSampleRate ~/ 10 * 2;
+    while (_pendingPcm.length >= blockBytes) {
+      final block = Uint8List.fromList(_pendingPcm.sublist(0, blockBytes));
+      _pendingPcm.removeRange(0, blockBytes);
+      _processAudioBlock(block);
+    }
+  }
+
+  /// Converts one PCM block, lifts quiet voices and sends it to the worker.
+  void _processAudioBlock(Uint8List bytes) {
     final count = bytes.length ~/ 2;
-    if (count == 0) return;
     final samples = Float32List(count);
     final data = ByteData.sublistView(bytes);
     var sum = 0.0;
@@ -520,9 +538,6 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
       samples[index] = sample;
     }
     final rms = sqrt(sum / count);
-    if (_debugRecording && _debugPcm.length < 4000000) {
-      _debugPcm.addAll(bytes);
-    }
     _updateGain(rms);
     if (_gain != 1) {
       for (var index = 0; index < count; index++) {
