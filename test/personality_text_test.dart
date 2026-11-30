@@ -25,6 +25,10 @@ void main() {
       expect(jinnSystemPrompt, contains('Vary your phrasing'));
     });
 
+    test('stays short enough for the 1024 token window', () {
+      expect(jinnSystemPrompt.length, lessThan(400));
+    });
+
     test('asks for a positive, unique voice', () {
       expect(jinnSystemPrompt, contains('Use a tool when one'));
       expect(jinnSystemPrompt, contains('Never refuse help'));
