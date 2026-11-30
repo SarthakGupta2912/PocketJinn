@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/personality_constants.dart';
 import '../models/contact_candidate.dart';
 import '../models/tool_call.dart';
 import '../services/android_tool_service.dart';
@@ -104,6 +105,11 @@ class AssistantController extends ChangeNotifier {
     final trimmedCommand = command.trim();
     if (trimmedCommand.isEmpty || status != AssistantStatus.ready) return;
     if (confirmNames && !await _confirmContactGuesses(candidates)) return;
+    final localReply = conversationalReply(trimmedCommand);
+    if (localReply != null) {
+      _showReply(trimmedCommand, localReply);
+      return;
+    }
     status = AssistantStatus.thinking;
     latestResult = '';
     _notify();
@@ -196,15 +202,24 @@ class AssistantController extends ChangeNotifier {
     return 'Possible contacts heard: $names. Use only these names.';
   }
 
+  /// Shows a fixed, positive reply without waking the local model.
+  void _showReply(String command, String reply) {
+    latestResult = reply;
+    if (onSpokenReply != null) unawaited(onSpokenReply!(reply));
+    history.insert(0, AssistantHistoryItem(command: command, result: reply));
+    status = AssistantStatus.ready;
+    _notify();
+  }
+
   /// Chooses useful user-facing text after a tool loop completes.
   String _displayAnswer(LlmAnswer answer) {
     final toolMessage = answer.toolResult?['message'];
     if (toolMessage is String && toolMessage.isNotEmpty) return toolMessage;
     final toolError = answer.toolResult?['error'];
     if (toolError is String && toolError.isNotEmpty) return toolError;
-    if (answer.text.isNotEmpty) return answer.text;
+    if (answer.text.isNotEmpty) return positiveReply(answer.text);
     if (answer.toolCall != null) return 'Completed ${answer.toolCall!.tool}.';
-    return 'I could not find an action for that command.';
+    return jinnFallbackReply;
   }
 
   /// Clears the in-memory history used by the risky Stage 1 tool.

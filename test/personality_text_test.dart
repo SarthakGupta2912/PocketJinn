@@ -17,14 +17,18 @@ void main() {
     });
 
     test('limits answers to four short sentences', () {
-      expect(jinnSystemPrompt, contains('4 short sentences'));
-      expect(jinnSystemPrompt, contains('answers'));
+      expect(jinnSystemPrompt, contains('answer in 4'));
     });
 
     test('keeps Jinn honest and varies the wording', () {
       expect(jinnSystemPrompt, contains('Never pretend'));
       expect(jinnSystemPrompt, contains('Vary your phrasing'));
-      expect(jinnSystemPrompt, contains('light humour'));
+    });
+
+    test('asks for a positive, unique voice', () {
+      expect(jinnSystemPrompt, contains('Use a tool when one'));
+      expect(jinnSystemPrompt, contains('Never refuse help'));
+      expect(jinnSystemPrompt, contains('quietly witty'));
     });
 
     test('every personality level adds a tone hint', () {
@@ -107,6 +111,40 @@ void main() {
     test('a single available phrase is still returned safely', () {
       expect(pickDifferentPhrase(const <String>['Only one']), 'Only one');
       expect(pickDifferentPhrase(const <String>[]), '');
+    });
+  });
+
+  group('positive replies', () {
+    test('help, greetings, thanks and identity answer locally', () {
+      expect(conversationalReply('help'), jinnHelpReply);
+      expect(conversationalReply('what can you do?'), jinnHelpReply);
+      expect(conversationalReply('hello'), jinnGreetingReply);
+      expect(conversationalReply('thank you'), jinnThanksReply);
+      expect(conversationalReply('who are you'), jinnIdentityReply);
+    });
+
+    test('normal commands are left for the model', () {
+      expect(conversationalReply('what time is it'), isNull);
+      expect(conversationalReply('set an alarm for 7 am'), isNull);
+      expect(conversationalReply('hey jinn, what time is it'), isNull);
+      expect(conversationalReply('thanks, open maps'), isNull);
+    });
+
+    test('a bare greeting with the wake name still answers', () {
+      expect(conversationalReply('hey jinn'), jinnGreetingReply);
+      expect(conversationalReply('thank you jinn'), jinnThanksReply);
+    });
+
+    test('a refusal becomes the positive fallback', () {
+      expect(positiveReply('I am sorry, I cannot do that.'), jinnFallbackReply);
+      expect(positiveReply('I do not have access.'), jinnFallbackReply);
+    });
+
+    test('a useful answer is unchanged', () {
+      expect(
+        positiveReply('The battery is 76 percent.'),
+        'The battery is 76 percent.',
+      );
     });
   });
 

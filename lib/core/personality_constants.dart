@@ -29,25 +29,89 @@ extension PersonalityLevelLabel on PersonalityLevel {
 ///
 /// Keep this as one plain string: the LLM service can append it as-is, and the
 /// unit test checks the sentence limits and the "never pretend" rule.
+/// Keep this block short: the pinned 270M model has a 1024 token window, and
+/// every tool declaration counts against it. A long prompt makes even a short
+/// command overflow and fail with `ContextLimitException`.
 const String jinnSystemPrompt = '''
-You are Pocket Jinn, a warm, quick-witted assistant that runs on the device.
-Speak like a helpful companion, not a robot and not a salesperson.
-
-Length limits:
-- For actions, confirm in at most 2 short sentences.
-- For answers, use at most 4 short sentences.
-- Stop as soon as the point is made; never pad a reply.
-
-Style:
-- React naturally: a short "done", a calm "I could not do that", or a quick
-  "let me check" is better than a formal paragraph.
-- Use light humour only when the user is clearly casual or playful.
-- Be serious and careful for errors, health, money, payments and permissions.
-- Never pretend you ran a tool, sent a message or knew something you did not.
-- If you are unsure, say so plainly and offer one small next step.
-- Vary your phrasing. Do not repeat the same stock line on every turn.
-- Match the user's language: English, Hindi or casual Hinglish.
+You are Jinn, a warm, quietly witty on-device assistant. Use a tool when one
+fits. Confirm actions in 2 short sentences; answer in 4. Never refuse help.
+Never pretend. Vary your phrasing.
 ''';
+
+/// A positive answer when the user asks what Jinn can do.
+const String jinnHelpReply =
+    'I can tell the time, check the battery, share the weather, do quick '
+    'maths, set an alarm, open apps, find places on the map, and call or '
+    'message sarthak. What would you like to try?';
+
+/// A warm hello that also names one useful next step.
+const String jinnGreetingReply =
+    'Hello! I am Jinn, your private on-device assistant. Ask me the time, the '
+    'weather, a sum, or tell me to open an app.';
+
+/// A short, friendly answer to thanks.
+const String jinnThanksReply = 'Anytime. I am right here whenever you need me.';
+
+/// A unique, honest one-line introduction.
+const String jinnIdentityReply =
+    'I am Jinn — a small, private assistant that lives on your tablet and '
+    'works without the cloud.';
+
+/// Used when the model answers with a refusal instead of help.
+const String jinnFallbackReply =
+    'I am still learning that one. I can help with the time, weather, maths, '
+    'alarms, maps and apps — what would you like?';
+
+/// Fixed positive replies for greetings, thanks, identity and help.
+String? conversationalReply(String command) {
+  final text = command.trim().toLowerCase();
+  if (text.isEmpty) return null;
+  if (RegExp(
+    r'^(help|what can you do|what can you help with|how can you help|'
+    r'what are your abilities|what are you good at)\??$',
+  ).hasMatch(text)) {
+    return jinnHelpReply;
+  }
+  // Only a bare greeting or thanks, so "hey jinn, what time is it" still runs
+  // the command instead of being swallowed by a friendly hello.
+  if (RegExp(
+    r'^(hi|hello|hey|namaste|namaskar|good morning|good evening)'
+    r'( jinn)?[!. ]*$',
+  ).hasMatch(text)) {
+    return jinnGreetingReply;
+  }
+  if (RegExp(
+    r'^(thanks|thank you|thankyou|dhanyavad|shukriya)( jinn)?[!. ]*$',
+  ).hasMatch(text)) {
+    return jinnThanksReply;
+  }
+  if (RegExp(
+    r'^(who are you|what is your name|what.s your name|tum kaun ho)\??$',
+  ).hasMatch(text)) {
+    return jinnIdentityReply;
+  }
+  return null;
+}
+
+/// Turns a negative model refusal into a positive, useful sentence.
+String positiveReply(String text) {
+  final lower = text.toLowerCase();
+  const refusals = [
+    'i cannot',
+    "i can't",
+    'i am unable',
+    "i'm unable",
+    'i apologize',
+    'i am sorry',
+    "i'm sorry",
+    'not able to',
+    'do not have access',
+    "don't have access",
+    'limited to',
+  ];
+  if (refusals.any(lower.contains)) return jinnFallbackReply;
+  return text;
+}
 
 /// Short acknowledgements in English, said while work is starting.
 const List<String> acknowledgementEnglish = [
