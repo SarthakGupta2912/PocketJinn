@@ -123,7 +123,8 @@ class MainActivity : FlutterActivity() {
         speechBridge?.dispose()
         speechBridge = null
         WakeBridge.detachActivity(this)
-        TtsBridge.dispose()
+        // Keep TtsBridge alive: it uses the application context, and a wake
+        // reply must still be spoken after this activity is swiped away.
         super.onDestroy()
     }
 
