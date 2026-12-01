@@ -161,6 +161,37 @@ is re-cut into exact 100 ms blocks; the earlier uneven recorder buffers were
 80 ms each. Debug builds now print each final reply so device checks are
 possible even when the keyguard covers the UI.
 
+## Follow-up: spoken replies after the wake word
+
+The owner reported that a question asked after the wake word was answered on
+screen but not spoken aloud.
+
+Root cause found on the device: `TtsBridge` created Android TextToSpeech on the
+first call and returned immediately. The first `speakTts` therefore ran before
+initialisation (`available=-2 setLanguage=-2 speak=-1`), so the native call
+reported failure and the only spoken answer was dropped. `MainActivity` also
+called `TtsBridge.dispose()` on every activity destruction, which repeated the
+silent first reply after the app was swiped away.
+
+Fixes applied:
+
+- `TtsBridge` now queues the first sentence and speaks it when the engine's
+  init listener reports success; failed init returns false instead of hanging.
+- The engine uses the application context and is no longer shut down when the
+  activity is destroyed, so a wake reply still speaks after a swipe-away.
+- `TtsService.prepare()` starts the native engine at app launch and selects the
+  Android fallback immediately when no offline TTS files are installed, so the
+  first reply does not waste a turn on a missing Kokoro model.
+- Debug logs record init status, language availability and speak result.
+
+| Test | How it was run | Result |
+| --- | --- | --- |
+| First reply after a cold start | rebuild, install, restart, debug text `what time is it` | PASS - `speak=0`, `utterance started`, `utterance done` about 6 s later |
+| Reply after wake | fed `hey_jinn.wav`, then debug text | PASS - `Wake detected`, `Reply:`, `speak=0`, `utterance done` |
+| Full voice loop from a spoken question | fed `hey_jinn.wav`, then `cmd_time.wav` (SAPI "What is the time?") | PASS - `Test transcript: What is the time?`, `Tool call: get_current_time`, reply spoken with `speak=0` and `utterance done` |
+| Media volume | `cmd media_session volume --get` | PASS - 15/15, so silence was not a volume setting |
+| Reply after the activity is swiped away | not run - keyguard was locked during this round | NOT VERIFIED - owner should test this by voice |
+
 ## Honest limits
 
 - The target of at least 8 detections in 10 normal-voice attempts with no more

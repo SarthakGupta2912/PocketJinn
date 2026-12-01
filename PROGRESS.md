@@ -193,7 +193,9 @@ The current application id is `com.Sarthak.pocket_jinn`.
   wording, and four map/navigation tools with a background-safe notification
   fallback.
 - Added an offline TTS service using the verified sherpa-onnx API, personality
-  phrases, a responsive Jinn orb and a voice/personality settings page.
+  phrases, a responsive Jinn orb and a voice/personality settings page. The
+  Android TTS fallback queues the first sentence until the engine is ready and
+  stays alive after the activity is destroyed, so wake replies are spoken.
 - Help, greetings, thanks and identity now answer locally with positive,
   unique lines, including Hinglish "aap kya kar sakte ho". A model refusal is
   replaced by a helpful fallback. The model prompt is a compact 3-line block so
@@ -209,7 +211,10 @@ The current application id is `com.Sarthak.pocket_jinn`.
   still works on a fed WAV, but the owner's 120 s capture contained no
   intelligible wake phrase, so no new live spoken round has been done.
 - Ask the owner to say the time, a sum, an alarm and "open Google Maps" aloud
-  to confirm the typed-command fixes also work through speech recognition.
+  to confirm the typed-command fixes also work through speech recognition, and
+  to hear whether the spoken reply is clear and natural.
+- Ask the owner to swipe the app away and say a question after the wake word,
+  to confirm the kept-alive TTS engine speaks in the background case.
 - Finish the live wake tuning with the owner: the 1 m attempts failed at both
   Medium and High, so the 8/10 target is not met yet.
 - Ask the owner to unlock the tablet (or temporarily set Screen lock to None)
