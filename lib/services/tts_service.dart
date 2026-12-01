@@ -636,11 +636,15 @@ class TtsService {
     final selected = _engines[_settings.voice]!;
     _activeEngine = selected;
     try {
+      // On Android this also starts the native TextToSpeech engine early, so
+      // the first spoken reply does not arrive before the engine is ready.
+      await selected.isAvailable();
       await selected.prepare(onProgress: onProgress);
       await selected.initialize();
       return true;
     } on Object {
       _activeEngine = _engines[TtsVoice.android]!;
+      await _activeEngine.isAvailable();
       await _activeEngine.prepare(onProgress: onProgress);
       return false;
     }

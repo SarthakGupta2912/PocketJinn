@@ -76,7 +76,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _ttsService = TtsService();
-    unawaited(_ttsService.loadSettings());
+    unawaited(_prepareVoice());
     _controller = AssistantController(
       confirmRiskyAction: _confirmRiskyAction,
       stopVoice: _stopVoice,
@@ -107,6 +107,12 @@ class _HomeScreenState extends State<HomeScreen> {
     unawaited(_controller.restoreBrain());
     unawaited(_wakeController.initialize());
     unawaited(_maybeShowOnboarding());
+  }
+
+  /// Loads the saved voice and starts the speech engine before the first reply.
+  Future<void> _prepareVoice() async {
+    await _ttsService.loadSettings();
+    await _ttsService.prepare(onProgress: (_) {});
   }
 
   /// Shows the always-on help once, on the first launch.
