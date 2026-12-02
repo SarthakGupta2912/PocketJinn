@@ -75,6 +75,26 @@ class WakeWordService : Service() {
         @Volatile
         private var lastHeartbeatMillis = 0L
 
+        /// True while a voice command is recording through the microphone.
+        @Volatile
+        var isCommandListening = false
+            private set
+
+        /// Updates the ongoing notification so the user can see that Jinn is
+        /// recording a command right now, even when the app is in the
+        /// background.
+        fun setCommandListening(context: Context, listening: Boolean) {
+            isCommandListening = listening
+            if (!isRunning) return
+            val manager =
+                context.getSystemService(NotificationManager::class.java) ?: return
+            try {
+                manager.notify(SERVICE_NOTIFICATION_ID, buildService(context))
+            } catch (error: Exception) {
+                // The notification permission may have been revoked.
+            }
+        }
+
         /// Starts the foreground service from the visible app.
         fun start(context: Context) {
             val intent = Intent(context, WakeWordService::class.java)
@@ -219,15 +239,24 @@ class WakeWordService : Service() {
             )
         }
 
-        /// The small ongoing notification that keeps the detector alive.
+        /// The small ongoing notification that keeps the detector alive. It
+        /// changes to a red "listening to you" title while a command records.
         private fun buildService(context: Context): Notification {
-            return Notification.Builder(context, SERVICE_CHANNEL_ID)
+            val builder = Notification.Builder(context, SERVICE_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("Pocket Jinn is listening")
-                .setContentText("Say \"Hey Jinn\" to start a command.")
                 .setContentIntent(openApp(context, isWake = false))
                 .setOngoing(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
+            if (isCommandListening) {
+                return builder
+                    .setContentTitle("Listening to you now")
+                    .setContentText("Speak your command. Tap to open Pocket Jinn.")
+                    .setColor(Color.parseColor("#B3261E"))
+                    .build()
+            }
+            return builder
+                .setContentTitle("Listening for \"Hey Jinn\"")
+                .setContentText("Say the wake name, or tap to speak.")
                 .addAction(
                     Notification.Action.Builder(
                         android.R.drawable.ic_btn_speak_now,
@@ -275,6 +304,7 @@ class WakeWordService : Service() {
     /// Creates the channels, holds the CPU awake and shows the notification.
     override fun onCreate() {
         super.onCreate()
+        isCommandListening = false
         ensureChannels(this)
         ContextCompat.registerReceiver(
             this,
@@ -334,6 +364,7 @@ class WakeWordService : Service() {
     /// Releases the CPU lock and remembers that the service stopped.
     override fun onDestroy() {
         isRunning = false
+        isCommandListening = false
         handler.removeCallbacksAndMessages(null)
         removeOverlay()
         try {

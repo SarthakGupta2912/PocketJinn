@@ -98,6 +98,12 @@ object WakeBridge {
                 result.success(true)
             }
 
+            "setCommandListening" -> {
+                val listening = call.argument<Boolean>("listening") ?: false
+                WakeWordService.setCommandListening(context, listening)
+                result.success(true)
+            }
+
             "playWakeFeedback" -> {
                 playFeedback(context)
                 result.success(true)

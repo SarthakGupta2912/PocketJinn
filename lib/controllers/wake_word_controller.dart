@@ -316,6 +316,18 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     _notify();
   }
 
+  /// Updates the background notification so the user can see that a command
+  /// is recording right now, even with the app hidden.
+  Future<void> setCommandListening(bool listening) async {
+    try {
+      await _channel.invokeMethod<void>('setCommandListening', {
+        'listening': listening,
+      });
+    } on Object {
+      // The native side may not be ready during a unit test.
+    }
+  }
+
   /// Releases everything when the home screen is removed.
   @override
   void dispose() {

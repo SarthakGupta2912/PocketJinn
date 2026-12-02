@@ -27,6 +27,7 @@ class VoiceController extends ChangeNotifier {
     required this.canRunCommands,
     this.beforeListening,
     this.afterListening,
+    this.onListeningChanged,
   }) : _matcher = NameMatcher(
          contacts: knownContacts,
          aliasStore: _aliasStore,
@@ -52,6 +53,9 @@ class VoiceController extends ChangeNotifier {
 
   /// Runs after a voice command finishes, so the wake word can start again.
   final Future<void> Function()? afterListening;
+
+  /// Tells the app and its notification that the microphone is recording.
+  final Future<void> Function(bool listening)? onListeningChanged;
 
   late final Map<String, SpeechEngine> _engines;
   late final SpeechService _speech;
@@ -143,6 +147,7 @@ class VoiceController extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _setListeningIndicator(false);
     _maximumListenTimer?.cancel();
     _noSpeechTimer?.cancel();
     for (final engine in _engines.values) {
@@ -171,6 +176,7 @@ class VoiceController extends ChangeNotifier {
       );
       status = VoiceStatus.listening;
       message = voiceListeningHint;
+      _setListeningIndicator(true);
       if (kDebugMode && _wakeStartedAt != null) {
         debugPrint(
           'Wake to listening: '
@@ -189,6 +195,7 @@ class VoiceController extends ChangeNotifier {
     } on Object {
       status = VoiceStatus.idle;
       message = voiceUnavailableMessage;
+      _setListeningIndicator(false);
       await _resumeWakeWord();
     }
     _notify();
@@ -239,6 +246,7 @@ class VoiceController extends ChangeNotifier {
   Future<void> _finishListening() async {
     if (status != VoiceStatus.listening) return;
     status = VoiceStatus.finishing;
+    _setListeningIndicator(false);
     _maximumListenTimer?.cancel();
     _noSpeechTimer?.cancel();
     message = voiceFinishingMessage;
@@ -277,6 +285,13 @@ class VoiceController extends ChangeNotifier {
     } finally {
       await _resumeWakeWord();
     }
+  }
+
+  /// Updates the visible listening indicator in the app and notification.
+  void _setListeningIndicator(bool listening) {
+    final changed = onListeningChanged;
+    if (changed == null) return;
+    unawaited(changed(listening));
   }
 
   /// Avoids notifying a home screen that has already been removed.

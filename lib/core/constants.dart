@@ -9,6 +9,9 @@ export 'settings_constants.dart';
 /// The name shown on the home screen, app bar and launcher.
 const String appName = 'Pocket Jinn';
 
+/// App bar title while the microphone is recording a command.
+const String appListeningTitle = 'Pocket Jinn is listening';
+
 /// One short sentence that explains what the app does.
 const String appTagline = 'Your private voice assistant that works offline';
 

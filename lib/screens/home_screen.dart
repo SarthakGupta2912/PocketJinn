@@ -91,6 +91,7 @@ class _HomeScreenState extends State<HomeScreen> {
       canRunCommands: () => _controller.status == AssistantStatus.ready,
       beforeListening: _wakeController.pause,
       afterListening: _wakeController.resume,
+      onListeningChanged: _wakeController.setCommandListening,
     );
     _debugService = DebugCommandService(
       onAudioFile: _voiceController.runDebugAudioFile,
@@ -143,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen> {
     return ListenableBuilder(
       listenable: Listenable.merge([_controller, _voiceController]),
       builder: (context, child) => AppScaffold(
-        title: appName,
+        title: _voiceController.isListening ? appListeningTitle : appName,
         actions: [
           AppIconButton(
             icon: Icons.settings_rounded,
