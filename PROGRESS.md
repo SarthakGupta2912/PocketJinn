@@ -206,6 +206,10 @@ The current application id is `com.Sarthak.pocket_jinn`.
   fully reopened after every tool turn. Debug builds print each final reply.
 - Added a "Talk to Jinn" Quick Settings tile and a floating Jinn button as
   fallbacks when the wake word is not heard.
+- The listening state is now visible in two places: the home app bar changes to
+  "Pocket Jinn is listening" beside the green orb, and the ongoing microphone
+  notification changes to a red "Listening to you now" while a command records.
+  Both return to the normal wake-word state when recording stops.
 
 ## Next
 
@@ -217,7 +221,9 @@ The current application id is `com.Sarthak.pocket_jinn`.
   to confirm the typed-command fixes also work through speech recognition, and
   to hear whether the spoken reply is clear and natural.
 - Ask the owner to swipe the app away and say a question after the wake word,
-  to confirm the kept-alive TTS engine speaks in the background case.
+  to confirm the kept-alive TTS engine speaks in the background case, and to
+  check that "Pocket Jinn is listening" and the red "Listening to you now"
+  notification are easy to notice on the lock screen and with the app hidden.
 - Finish the live wake tuning with the owner: the 1 m attempts failed at both
   Medium and High, so the 8/10 target is not met yet.
 - Ask the owner to unlock the tablet (or temporarily set Screen lock to None)

@@ -1,10 +1,11 @@
 # Stage 9 test report — wake word, weather, maps and voice
 
-Date: 30 November 2026 (Stage 9 plus the wake and voice follow-ups)
+Date: 2 December 2026 (Stage 9 plus the wake, voice and listening-state
+follow-ups)
 Device: Samsung SM-T865 (Galaxy Tab S6), Android 12, wireless ADB
 App id: `com.Sarthak.pocket_jinn`, debug build installed with `adb install -r`
 Build checks: `dart format .` clean, `flutter analyze` no issues, `flutter test`
-95/95 pass, `flutter build apk --debug` succeeds.
+98/98 pass, `flutter build apk --debug` succeeds.
 
 Note: `AGENTS.md` does not exist in this repository or its parent folders, so
 the checklist in this report follows the standing rules given in the task.
@@ -208,6 +209,33 @@ delay in debug builds.
 | Wake to listening | after warm-up, fed `hey_jinn.wav` | PASS - 407 ms from `Wake detected` to listening |
 | Wake to spoken answer | fed `hey_jinn.wav` then `cmd_time.wav` | PASS - transcript at +3.4 s (includes a 2 s gap before the audio was pushed), reply spoken with `speak=0` |
 | Live spoken latency | owner speaking after the wake word | NOT VERIFIED - owner must time it aloud |
+
+## Follow-up: visible listening state
+
+The owner asked that both the foreground app and the background notification
+make it obvious when Jinn is recording a command.
+
+Changes: the home app bar changes to "Pocket Jinn is listening" while the
+microphone records, next to the existing green listening orb and "Listening..."
+status text. The persistent microphone notification now changes from
+`Listening for "Hey Jinn"` to a red `Listening to you now` with the text
+`Speak your command. Tap to open Pocket Jinn.` The Dart voice controller sends
+one `setCommandListening` message to `WakeWordService` when listening starts,
+stops, fails or is disposed. A new unit test checks both the true and false
+messages.
+
+| Test | How it was run | Result |
+| --- | --- | --- |
+| Foreground title and orb | fed `hey_jinn.wav`, screenshot while listening | PASS - app bar reads "Pocket Jinn is listening"; orb is green with listening rings |
+| Notification while listening | same wake, `dumpsys notification --noredact` | PASS - id 4104 title "Listening to you now", text "Speak your command. Tap to open Pocket Jinn.", color `0xffb3261e` |
+| Notification in the background | fed a wake, pressed Home during the 4 s listening window | PASS - the same ongoing "Listening to you now" notification stayed visible with the app hidden |
+| Notification returns to wake mode | waited for the 4 s no-speech stop | PASS - title returned to `Listening for "Hey Jinn"` with the "Talk now" action |
+| Lock-screen visibility | not run - the app was unlocked during this round | NOT VERIFIED - owner should check the notification on the lock screen and with the app swiped away |
+| Headless command from a swipe-away | not run - needs the owner's voice | NOT VERIFIED - owner should say "Hey Jinn", swipe the app away, then tap the alert |
+
+The notification channel is the existing low-importance microphone channel, so
+the red title is still a quiet ongoing notification rather than a sound or
+heads-up alert.
 
 ## Honest limits
 
