@@ -189,6 +189,9 @@ The current application id is `com.Sarthak.pocket_jinn`.
   again quickly. A debug Wake Word Lab, silent-microphone warning, chime/haptic
   and "Talk now" notification action are in place. Three fed WAVs in a row all
   detected, and a quiet room produced 0 false triggers in 10 minutes.
+- The speech recognition model is warmed up at app launch, so a wake word no
+  longer waits for a cold 5.7 s model load: measured wake-to-listening is now
+  407 ms. A debug log records that delay for future device checks.
 - Added live Open-Meteo weather with coarse location, JSON cache and age
   wording, and four map/navigation tools with a background-safe notification
   fallback.

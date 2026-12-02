@@ -192,6 +192,23 @@ Fixes applied:
 | Media volume | `cmd media_session volume --get` | PASS - 15/15, so silence was not a volume setting |
 | Reply after the activity is swiped away | not run - keyguard was locked during this round | NOT VERIFIED - owner should test this by voice |
 
+## Follow-up: faster response after the wake word
+
+The owner said the assistant took too long to start listening after "Hey
+Jinn". On a cold app start, the first wake paid for loading the Qwen3 ASR model
+(`Qwen3 load ms: 5781`, `Preview load ms: 5701`) before the microphone opened.
+
+Fixes: `VoiceController.warmUp()` loads the speech engine at app launch, shares
+one load future with the first wake command, and logs the wake-to-listening
+delay in debug builds.
+
+| Test | How it was run | Result |
+| --- | --- | --- |
+| Cold-start warm-up | restart app, watch logcat | PASS - Qwen3 5662 ms and preview 5701 ms load during startup; total warm-up 7325 ms |
+| Wake to listening | after warm-up, fed `hey_jinn.wav` | PASS - 407 ms from `Wake detected` to listening |
+| Wake to spoken answer | fed `hey_jinn.wav` then `cmd_time.wav` | PASS - transcript at +3.4 s (includes a 2 s gap before the audio was pushed), reply spoken with `speak=0` |
+| Live spoken latency | owner speaking after the wake word | NOT VERIFIED - owner must time it aloud |
+
 ## Honest limits
 
 - The target of at least 8 detections in 10 normal-voice attempts with no more
