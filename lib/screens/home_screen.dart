@@ -105,6 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     _debugService.start();
     unawaited(_controller.restoreBrain());
+    unawaited(_voiceController.warmUp());
     unawaited(_wakeController.initialize());
     unawaited(_maybeShowOnboarding());
   }

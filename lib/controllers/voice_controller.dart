@@ -69,6 +69,8 @@ class VoiceController extends ChangeNotifier {
   final List<String> _taughtNames = <String>[];
   Timer? _maximumListenTimer;
   Timer? _noSpeechTimer;
+  Future<void>? _enginePreparing;
+  DateTime? _wakeStartedAt;
   bool _heardSpeech = false;
   bool _isDisposed = false;
 
@@ -89,9 +91,26 @@ class VoiceController extends ChangeNotifier {
     await _startListening();
   }
 
+  /// Loads the speech model at app start, so the first wake word does not have
+  /// to wait several seconds for a cold model load before it can listen.
+  Future<void> warmUp() async {
+    final started = DateTime.now();
+    try {
+      await _ensureEngine(silent: true);
+      if (kDebugMode) {
+        debugPrint(
+          'Speech warm-up ms: ${DateTime.now().difference(started).inMilliseconds}',
+        );
+      }
+    } on Object {
+      // A failed warm-up is retried by the normal listening flow.
+    }
+  }
+
   /// Starts listening after the wake word was heard. Returns true if it began.
   Future<bool> startFromWake() async {
     if (status == VoiceStatus.listening || isBusy) return false;
+    _wakeStartedAt = DateTime.now();
     await _startListening();
     return status == VoiceStatus.listening;
   }
@@ -145,13 +164,20 @@ class VoiceController extends ChangeNotifier {
     isDownloading = false;
     _notify();
     try {
-      await _prepareEngine();
+      await _ensureEngine();
       await _speech.startListening(
         onSpeechEnd: _handleSpeechEnd,
         onPartialText: _showPartialText,
       );
       status = VoiceStatus.listening;
       message = voiceListeningHint;
+      if (kDebugMode && _wakeStartedAt != null) {
+        debugPrint(
+          'Wake to listening: '
+          '${DateTime.now().difference(_wakeStartedAt!).inMilliseconds} ms',
+        );
+      }
+      _wakeStartedAt = null;
       _heardSpeech = false;
       _maximumListenTimer = Timer(voiceMaxListeningDuration, _handleSpeechEnd);
       // If nothing is said after a wake, stop quickly so the wake word starts
@@ -177,13 +203,27 @@ class VoiceController extends ChangeNotifier {
     }
   }
 
+  /// Shares one load between the startup warm-up and a wake command.
+  Future<void> _ensureEngine({bool silent = false}) {
+    final preparing = _enginePreparing;
+    if (preparing != null) return preparing;
+    late final Future<void> future;
+    future = _prepareEngine(silent: silent).whenComplete(() {
+      if (identical(_enginePreparing, future)) _enginePreparing = null;
+    });
+    _enginePreparing = future;
+    return future;
+  }
+
   /// Downloads once, then loads the engine with name hints.
-  Future<void> _prepareEngine() async {
+  Future<void> _prepareEngine({bool silent = false}) async {
     if (!await _speech.isAvailable()) {
       throw StateError('This speech engine is not available.');
     }
-    message = voicePreparingMessage;
-    _notify();
+    if (!silent) {
+      message = voicePreparingMessage;
+      _notify();
+    }
     if (!await _speech.isInstalled()) {
       isDownloading = true;
       await _speech.prepare(onProgress: _showDownloadProgress);
