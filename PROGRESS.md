@@ -30,6 +30,7 @@ The current application id is `com.Sarthak.pocket_jinn`.
 | 7 | Optional smart fallback agent | Not started |
 | 8 | Always-on assistant and broad tool abilities | Parts 1–3 implemented, device tested; screen-off/reboot checks pending |
 | 9 | Wake word, weather, maps and human-like voice | Implemented; wake retry and positive voice fixed; live wake rounds pending owner |
+| 10 | Phone knowledge: app inventory and per-app skills | Implemented; device tests mostly PASS (see TEST_REPORT_STAGE_10.md); locked-screen visual rounds pending owner |
 
 ## What exists now
 
@@ -339,3 +340,39 @@ The current application id is `com.Sarthak.pocket_jinn`.
 - Verified with `flutter analyze`, the full `flutter test` suite
   (including stop-phrase tests), and a debug APK build. Live conversation
   rounds on the tablet are still pending.
+
+## Stage 10: phone knowledge (app inventory and per-app skills)
+
+- Pocket Jinn now reads the phone's launchable apps at startup (personal
+  profile through the manifest `<queries>` MAIN+LAUNCHER declaration — no
+  `QUERY_ALL_PACKAGES` — plus work/cloned profiles through LauncherApps),
+  caches label, package, version, install/update times, system flag,
+  category and enabled state in app-private storage, and updates single
+  entries live when packages are added, replaced or removed (dynamic
+  receiver and LauncherApps callback in the foreground service, plus a
+  rescan on foreground return). Icons load lazily for the UI only.
+- Phone questions are answered by code through ten small tools (list,
+  has, info, recent, count, settings, uninstall, device info, Play Store,
+  skills info) plus a named-app open that asks when two matches are close.
+  A local English/Hinglish router handles the common phrasings before the
+  model; the model otherwise gets only the top-5 matched apps, with
+  labels sanitized because they are untrusted text.
+- Per-app skills use only documented intents/links (WhatsApp wa.me,
+  Telegram t.me drafts, YouTube/YouTube Music/Spotify search, Maps,
+  Chrome, Gmail SENDTO, dialer, smsto, camera, Play Store https links,
+  calendar insert, clock alarms), each checked in the official docs
+  listed in TEST_REPORT_STAGE_10.md. "Play music" resolves named app →
+  saved favourite → only category app → asks once (and remembers) → none.
+  Message sends stop at a pre-filled draft for the user to send, and in
+  this build only the test contact may be messaged. Apps without a skill
+  open with an honest spoken explanation. Usage-access features were
+  skipped as optional and are NOT VERIFIED.
+- "My apps" screen (search, category chips, sort, count, tap to open,
+  long-press for info, teach a short name) and a Settings inventory card
+  were added with the common widgets; lists adapt to a tablet grid.
+- Device-tested on the SM T865: inventory 45/45 vs ground truth, live
+  install/uninstall refresh, counts/dates/device info, alias teaching,
+  Play Store offer flow, YouTube skill handoff, `QUERY_ALL_PACKAGES`
+  absent. Locked-screen visual rounds, WhatsApp/Telegram/Spotify live
+  sends (apps absent) and a live uninstall remain NOT VERIFIED — see
+  TEST_REPORT_STAGE_10.md for the full table and the owner's try list.
