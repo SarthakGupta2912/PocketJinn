@@ -236,7 +236,7 @@ object AppInventoryHelper {
     fun serialFor(context: Context, user: UserHandle): Int {
         return try {
             context.getSystemService(UserManager::class.java)
-                ?.getSerialNumberForUser(user) ?: -1
+                ?.getSerialNumberForUser(user)?.toInt() ?: -1
         } catch (error: Exception) {
             -1
         }
