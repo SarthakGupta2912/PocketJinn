@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<jinn-actions>
+
+    <action
+        id="create_note"
+        title="Create a note"
+        description="Creates a new note with the given title"
+        descriptionHi="दिए गए शीर्षक के साथ नया नोट बनाता है"
+        risky="false">
+        <parameter
+            name="title"
+            type="string"
+            required="true"
+            description="Title of the note" />
+        <intent
+            action="android.intent.action.VIEW"
+            data="jinn://notes/create"
+            targetClass=".CreateNoteActivity">
+            <extra name="title" from="title" />
+        </intent>
+    </action>
+
+    <action
+        id="list_notes"
+        title="List notes"
+        description="Shows the notes screen with all saved notes"
+        descriptionHi="सभी सेव नोट्स दिखाता है"
+        risky="false">
+        <intent
+            action="android.intent.action.VIEW"
+            data="jinn://notes/list"
+            targetClass=".MainActivity" />
+    </action>
+
+    <action
+        id="toggle_dark_theme"
+        title="Toggle dark theme"
+        description="Turns dark theme on or off"
+        descriptionHi="डार्क थीम चालू या बंद करता है"
+        risky="false">
+        <parameter
+            name="mode"
+            type="string"
+            required="false"
+            description="on, off, or empty to flip the current state" />
+        <intent
+            action="android.intent.action.VIEW"
+            data="jinn://theme/toggle"
+            targetClass=".MainActivity">
+            <extra name="jinn_action" value="toggle_dark_theme" />
+            <extra name="mode" from="mode" />
+        </intent>
+    </action>
+
+    <action
+        id="open_screen"
+        title="Open a screen"
+        description="Opens a screen in the demo app, such as settings"
+        descriptionHi="डेमो ऐप में कोई स्क्रीन खोलता है"
+        risky="false">
+        <parameter
+            name="screen"
+            type="string"
+            required="true"
+            description="Screen name, for example settings or home" />
+        <intent
+            action="android.intent.action.VIEW"
+            data="jinn://screen/{screen}"
+            targetClass=".MainActivity" />
+    </action>
+
+</jinn-actions>

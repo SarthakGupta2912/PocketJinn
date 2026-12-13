@@ -417,6 +417,7 @@ object AppCapabilityHelper {
                                 "from" to attr(parser, resources, "from"),
                                 "type" to attr(parser, resources, "type")
                                     .ifBlank { "string" },
+                                "value" to attr(parser, resources, "value"),
                             ),
                         )
                     }

@@ -162,6 +162,10 @@ class AppCapabilityService extends ChangeNotifier {
     });
     final extras = <String, Object?>{};
     for (final extra in intent.extras) {
+      if (extra.value.isNotEmpty) {
+        extras[extra.name] = _typedValue(extra.value, extra.type);
+        continue;
+      }
       final value = parameters[extra.from];
       if (value == null) continue;
       extras[extra.name] = _typedValue(value, extra.type);

@@ -18,6 +18,11 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- Lets device info say Wi-Fi vs mobile data (never the network name). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Jinn App Contract: custom apps may protect their exported entry
+         points with this signature-level permission; it is only granted
+         when Pocket Jinn and the app share the same signing certificate
+         (see docs/JINN_APP_CONTRACT.md). -->
+    <uses-permission android:name="com.Sarthak.pocket_jinn.permission.JINN_CONTROL" />
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />

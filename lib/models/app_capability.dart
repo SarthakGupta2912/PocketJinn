@@ -209,26 +209,36 @@ class JinnActionExtra {
     required this.name,
     required this.from,
     this.type = 'string',
+    this.value = '',
   });
 
   /// Extra key the target app reads.
   final String name;
 
-  /// Parameter name the value comes from.
+  /// Parameter name the value comes from (empty for literal values).
   final String from;
 
   /// string, int, long, bool or double.
   final String type;
+
+  /// Fixed literal value; wins over [from] when non-empty.
+  final String value;
 
   factory JinnActionExtra.fromJson(Map<dynamic, dynamic> json) {
     return JinnActionExtra(
       name: json['name']?.toString() ?? '',
       from: json['from']?.toString() ?? '',
       type: json['type']?.toString() ?? 'string',
+      value: json['value']?.toString() ?? '',
     );
   }
 
-  Map<String, dynamic> toJson() => {'name': name, 'from': from, 'type': type};
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'from': from,
+    'type': type,
+    'value': value,
+  };
 }
 
 /// How a Jinn action runs: one intent template.

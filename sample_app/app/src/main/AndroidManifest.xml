@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only apps signed with the same key as this demo may run its
+         protected entry points: Pocket Jinn during development (both use
+         the shared debug key) is one of them. See
+         docs/JINN_APP_CONTRACT.md in the Pocket Jinn repository. -->
+    <permission
+        android:name="com.Sarthak.pocket_jinn.permission.JINN_CONTROL"
+        android:label="Jinn Demo control"
+        android:protectionLevel="signature" />
+
+    <application
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.Light">
+        <meta-data
+            android:name="jinn.actions"
+            android:resource="@xml/jinn_actions" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jinn" android:host="notes" android:path="/list" />
+                <data android:scheme="jinn" android:host="theme" android:path="/toggle" />
+                <data android:scheme="jinn" android:host="screen" android:pathPattern="/screen/.*" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".CreateNoteActivity"
+            android:exported="true"
+            android:permission="com.Sarthak.pocket_jinn.permission.JINN_CONTROL"
+            android:label="Create a note">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="jinn" android:host="notes" android:path="/create" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:permission="com.Sarthak.pocket_jinn.permission.JINN_CONTROL"
+            android:label="Demo settings">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="jinn" android:host="settings" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
