@@ -11,6 +11,7 @@ import '../core/constants.dart';
 import '../core/contact_data.dart';
 import '../controllers/voice_controller.dart';
 import '../controllers/wake_word_controller.dart';
+import '../services/app_inventory_service.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_dropdown.dart';
@@ -19,6 +20,7 @@ import '../widgets/app_text.dart';
 import '../widgets/responsive_body.dart';
 import '../widgets/section_title.dart';
 import '../widgets/wake_word_card.dart';
+import 'my_apps_screen.dart';
 import 'onboarding_screen.dart';
 import '../services/tts_service.dart';
 import 'voice_settings_screen.dart';
@@ -30,6 +32,7 @@ class SettingsScreen extends StatefulWidget {
     required this.voiceController,
     required this.wakeController,
     required this.ttsService,
+    this.appInventory,
   });
 
   /// The same voice controller used by the home screen.
@@ -40,6 +43,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// The offline voice output service owned by the home screen.
   final TtsService ttsService;
+
+  /// The app inventory, when the home screen provided one.
+  final AppInventoryService? appInventory;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -63,6 +69,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       listenable: Listenable.merge([
         widget.voiceController,
         widget.wakeController,
+        if (widget.appInventory != null) widget.appInventory!,
       ]),
       builder: (context, child) => AppScaffold(
         title: settingsTitle,
@@ -81,6 +88,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: AppSpacing.large),
                 _buildEndpointCard(),
                 const SizedBox(height: AppSpacing.large),
+                if (widget.appInventory != null) ...[
+                  _buildAppsCard(),
+                  const SizedBox(height: AppSpacing.large),
+                ],
                 _buildVoiceCard(),
                 const SizedBox(height: AppSpacing.large),
                 _buildTeachingCard(),
@@ -145,6 +156,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
             settingsLanguageNote,
             role: AppTextRole.caption,
             useMutedColor: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shows the app inventory status with refresh and the full list.
+  Widget _buildAppsCard() {
+    final inventory = widget.appInventory!;
+    final updated = inventory.updatedAt;
+    final updatedText = updated == null
+        ? 'Not read yet'
+        : 'Updated '
+              '${updated.hour.toString().padLeft(2, '0')}:'
+              '${updated.minute.toString().padLeft(2, '0')}';
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionTitle(title: 'Your apps'),
+          const SizedBox(height: AppSpacing.small),
+          ValueListenableBuilder<bool>(
+            valueListenable: inventory.isReadingApps,
+            builder: (context, reading, child) => AppText(
+              reading
+                  ? 'Reading your apps...'
+                  : '${inventory.count} apps, $updatedText',
+              role: AppTextRole.body,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.small),
+          AppButton(
+            label: 'See all my apps',
+            icon: Icons.apps_rounded,
+            isSecondary: true,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (context) => MyAppsScreen(inventory: inventory),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.small),
+          AppButton(
+            label: 'Refresh',
+            icon: Icons.refresh_rounded,
+            isSecondary: true,
+            onPressed: () => unawaited(inventory.scanInstalledApps()),
           ),
         ],
       ),

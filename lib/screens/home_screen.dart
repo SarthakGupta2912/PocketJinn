@@ -14,16 +14,20 @@ import '../controllers/assistant_controller.dart';
 import '../controllers/voice_controller.dart';
 import '../controllers/wake_word_controller.dart';
 import '../models/contact_candidate.dart';
+import '../services/app_inventory_service.dart';
 import '../services/debug_command_service.dart';
 import '../services/tts_service.dart';
 import '../services/wake_settings_store.dart';
 import '../services/weather_service.dart';
+import '../screens/my_apps_screen.dart';
 import '../screens/onboarding_screen.dart';
 import '../screens/settings_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../widgets/app_text.dart';
+import '../widgets/app_button.dart';
 import '../widgets/app_icon_button.dart';
 import '../widgets/app_card.dart';
+import '../widgets/app_list_tile.dart';
 import '../widgets/app_confirm_dialog.dart';
 import '../widgets/brain_status_card.dart';
 import '../widgets/command_input_card.dart';
@@ -71,11 +75,13 @@ class _HomeScreenState extends State<HomeScreen> {
   late final WakeWordController _wakeController;
   late final TtsService _ttsService;
   late final DebugCommandService _debugService;
+  late final AppInventoryService _appInventory;
 
   @override
   void initState() {
     super.initState();
     _ttsService = TtsService();
+    _appInventory = AppInventoryService();
     unawaited(_prepareVoice());
     _controller = AssistantController(
       confirmRiskyAction: _confirmRiskyAction,
@@ -83,6 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
       stopWake: () => _wakeController.stop(),
       tempDirectory: getApplicationSupportDirectory,
       weather: WeatherService(locationProvider: coarseWeatherLocation),
+      appInventory: _appInventory,
       onSpokenReply: (reply) => _ttsService.speak(reply),
     );
     _wakeController = WakeWordController(onWake: _startVoiceFromWake);
@@ -107,6 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
       onToolCall: _controller.runDebugToolCall,
     );
     _debugService.start();
+    unawaited(_appInventory.initialize());
     unawaited(_controller.restoreBrain());
     unawaited(_voiceController.warmUp());
     unawaited(_wakeController.initialize());
@@ -133,6 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _debugService.stop();
+    _appInventory.dispose();
     _wakeController.dispose();
     _voiceController.dispose();
     _ttsService.dispose();
@@ -207,6 +216,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 CommandInputCard(controller: _controller),
                 const SizedBox(height: AppSpacing.large),
                 CommandResultCard(result: _controller.latestResult),
+                if (_controller.latestApps.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.large),
+                  _buildLatestAppsCard(),
+                ],
                 const SizedBox(height: AppSpacing.large),
                 MicrophoneSection(
                   onPressed: _voiceController.toggleMicrophone,
@@ -280,6 +293,55 @@ class _HomeScreenState extends State<HomeScreen> {
     return _voiceController.startFromWake();
   }
 
+  /// Shows the latest routed app list (short summary was spoken).
+  Widget _buildLatestAppsCard() {
+    final apps = _controller.latestApps;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppText(
+            'Apps (${apps.length})',
+            role: AppTextRole.title,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.small),
+          for (final app in apps.take(8))
+            AppListTile(
+              app: app,
+              inventory: _appInventory,
+              onTap: () =>
+                  unawaited(openInstalledApp(context, _appInventory, app)),
+              onLongPress: () => unawaited(showInstalledAppInfo(context, app)),
+            ),
+          if (apps.length > 8)
+            AppText(
+              'And ${apps.length - 8} more in My apps.',
+              role: AppTextRole.caption,
+              useMutedColor: true,
+              textAlign: TextAlign.center,
+            ),
+          const SizedBox(height: AppSpacing.small),
+          AppButton(
+            label: 'See all my apps',
+            icon: Icons.apps_rounded,
+            isSecondary: true,
+            onPressed: _openMyApps,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Opens the full inventory screen.
+  void _openMyApps() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => MyAppsScreen(inventory: _appInventory),
+      ),
+    );
+  }
+
   /// Opens the Stage 3B speech settings screen.
   void _openSettings() {
     Navigator.of(context).push(
@@ -288,6 +350,7 @@ class _HomeScreenState extends State<HomeScreen> {
           voiceController: _voiceController,
           wakeController: _wakeController,
           ttsService: _ttsService,
+          appInventory: _appInventory,
         ),
       ),
     );
