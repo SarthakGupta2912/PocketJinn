@@ -376,3 +376,15 @@ The current application id is `com.Sarthak.pocket_jinn`.
   absent. Locked-screen visual rounds, WhatsApp/Telegram/Spotify live
   sends (apps absent) and a live uninstall remain NOT VERIFIED — see
   TEST_REPORT_STAGE_10.md for the full table and the owner's try list.
+- Fix after owner report: declaring the Stage 10 tools to the 270M model
+  overflowed its 1024-token window, so open-app (and other) commands that
+  fell through to the model failed with a context-limit exception, and a
+  calculator lone-dot leaked "Invalid double". The Stage 10 tools are now
+  code-routed only (the model keeps its original verified tool set — even
+  one extra declaration tipped it over), open phrasings with fillers
+  ("please/hey Jinn/can you open…", bare app names) route by code,
+  shortcuts match the raw command only, context-limit and invalid-double
+  failures retry fresh once and then answer friendly text, and the
+  calculator rejects a lone dot itself. Verified on the SM T865:
+  "please open YouTube", bare "YouTube", "play a video on YouTube" and
+  "battery level" (23%, charging) all answer correctly.

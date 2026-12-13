@@ -17,6 +17,7 @@ import '../services/app_question_router.dart';
 import '../services/llm_service.dart';
 import '../services/weather_service.dart';
 import '../tools/app_skills/app_skill.dart';
+import '../tools/app_tool_helpers.dart';
 import '../tools/tool_registry.dart';
 
 /// The preparation and command states shown by the home screen.
@@ -71,7 +72,9 @@ class AssistantController extends ChangeNotifier {
       weather: weather,
       inventory: appInventory,
     );
-    _llmService = LlmService(tools: _registry.tools);
+    // Only the compact model set is declared: the code-routed Stage 10
+    // tools overflow the 270M model's 1024-token window if declared.
+    _llmService = LlmService(tools: _registry.modelTools);
   }
 
   /// Asks the screen to approve a risky action and its button label.
@@ -207,6 +210,29 @@ class AssistantController extends ChangeNotifier {
         await _runRoutedToolCall(trimmedCommand, routed);
         return;
       }
+      // A bare app name ("YouTube", "WhatsApp please") in conversation
+      // means open that app. Short, question-free commands only, and only
+      // on a confident, unambiguous inventory match — so ordinary chat
+      // words can never be mistaken for an app.
+      final words = trimmedCommand
+          .split(RegExp(r'\s+'))
+          .where((word) => word.isNotEmpty)
+          .toList();
+      if (words.length <= 4 && !trimmedCommand.contains('?')) {
+        final matches = await _appInventory.findAppsByName(trimmedCommand);
+        if (matches.isNotEmpty &&
+            matches.first.score >= appConfidentScore &&
+            !isAmbiguousMatch(matches)) {
+          await _runRoutedToolCall(
+            trimmedCommand,
+            ToolCall(
+              tool: 'open_app',
+              arguments: {'app': matches.first.app.label},
+            ),
+          );
+          return;
+        }
+      }
     }
 
     status = AssistantStatus.thinking;
@@ -230,7 +256,7 @@ class AssistantController extends ChangeNotifier {
       );
       status = AssistantStatus.ready;
     } on Object catch (error) {
-      latestResult = 'The command could not be completed: $error';
+      latestResult = _friendlyErrorText(error);
       status = AssistantStatus.ready;
     }
     _notify();
@@ -299,7 +325,7 @@ class AssistantController extends ChangeNotifier {
       if (rememberChoice) message = '$message I will remember that.';
       _showReply(command, message);
     } on Object catch (error) {
-      latestResult = 'The command could not be completed: $error';
+      latestResult = _friendlyErrorText(error);
       status = AssistantStatus.ready;
       _notify();
     }
@@ -346,6 +372,14 @@ class AssistantController extends ChangeNotifier {
     } else {
       _pendingChoice = null;
     }
+  }
+
+  /// User-facing text for a thrown failure: known engine failures get
+  /// their friendly lines, everything else keeps its short error text.
+  String _friendlyErrorText(Object error) {
+    if (isInvalidDoubleError(error)) return invalidDoubleFallbackText;
+    if (isContextLimitError(error)) return contextLimitFallbackText;
+    return 'The command could not be completed: $error';
   }
 
   /// True for a plain yes in English or Hinglish.
@@ -412,13 +446,15 @@ class AssistantController extends ChangeNotifier {
         }
         if (skillParts.isNotEmpty) {
           parts.add(
-            'In-app actions in those apps: ${skillParts.join('; ')}. '
-            'Use run_app_action with one of these action names.',
+            'In-app actions in those apps: ${skillParts.join('; ')}.',
           );
         }
       }
     }
-    return parts.where((part) => part.isNotEmpty).join('\n');
+    // Hard cap: this text shares the model's tiny token window with the
+    // command and every tool declaration, so it must stay brief.
+    final joined = parts.where((part) => part.isNotEmpty).join('\n');
+    return joined.length > 260 ? joined.substring(0, 260) : joined;
   }
 
   /// Makes an app label safe to show the model: one line, no quotes or

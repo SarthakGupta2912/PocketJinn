@@ -93,8 +93,36 @@ class ToolRegistry {
 
   late final List<BaseTool> _tools;
 
-  /// Returns the tools that the language model may call.
+  /// Returns every tool the app can execute (routed, model, or debug).
   List<BaseTool> get tools => List.unmodifiable(_tools);
+
+  /// Stage 10 tools answered deterministically by the code router. They
+  /// stay fully executable through [find]/[execute], but are deliberately
+  /// NOT declared to the model: the pinned 270M brain has a 1024-token
+  /// window, and declaring the extra tools overflowed it — even just the
+  /// one generic run_app_action tipped the original set over, failing
+  /// ordinary commands like "battery level" with a context-limit error.
+  /// The router covers their phrasings, so the model keeps exactly the
+  /// original pre-Stage-10 tool set that was verified to fit.
+  static const Set<String> codeRoutedToolNames = {
+    'list_apps',
+    'has_app',
+    'app_info',
+    'recent_apps',
+    'count_apps',
+    'open_app_settings',
+    'uninstall_app',
+    'device_info',
+    'open_play_store',
+    'app_skills_info',
+    'add_app_alias',
+    'run_app_action',
+  };
+
+  /// Returns only the tools declared to the language model.
+  List<BaseTool> get modelTools => List.unmodifiable(
+    _tools.where((tool) => !codeRoutedToolNames.contains(tool.name)),
+  );
 
   /// Finds a tool by its model-facing name.
   BaseTool? find(String name) {

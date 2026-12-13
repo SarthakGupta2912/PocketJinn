@@ -27,41 +27,27 @@ class RunAppActionTool extends BaseTool {
   @override
   String get name => 'run_app_action';
 
+  // Keep this declaration short: it is the one Stage 10 tool the model
+  // still sees, and every schema word counts in its 1024-token window.
   @override
   String get description =>
       'Do something inside an installed app: play_search, send_message, '
-      'navigate, search, compose, dial, send_text, open_url, create_event '
-      'or show_alarms. Give the app name or a category (music, video).';
+      'navigate, search, compose, dial, send_text, open_url, create_event, '
+      'show_alarms, or open.';
 
   @override
   Map<String, dynamic> get parameters => const {
     'type': 'object',
     'properties': <String, dynamic>{
-      'action': {
-        'type': 'string',
-        'description': 'What to do inside the app, such as play_search.',
-      },
-      'app': {'type': 'string', 'description': 'App name the user said.'},
-      'packageName': {
-        'type': 'string',
-        'description': 'Exact package when the caller already resolved it.',
-      },
-      'category': {
-        'type': 'string',
-        'description':
-            'Category key when no app was named, such as music or video.',
-      },
-      'query': {'type': 'string', 'description': 'Search words or a place.'},
-      'text': {'type': 'string', 'description': 'Message text to pre-fill.'},
-      'contactName': {
-        'type': 'string',
-        'description': 'Who the message is for.',
-      },
-      'phone': {'type': 'string', 'description': 'Phone number if given.'},
-      'username': {
-        'type': 'string',
-        'description': 'Telegram username if given.',
-      },
+      'action': {'type': 'string', 'description': 'Action name.'},
+      'app': {'type': 'string', 'description': 'App name.'},
+      'packageName': {'type': 'string', 'description': 'Exact package.'},
+      'category': {'type': 'string', 'description': 'music, video, …'},
+      'query': {'type': 'string', 'description': 'Search words.'},
+      'text': {'type': 'string', 'description': 'Message text.'},
+      'contactName': {'type': 'string', 'description': 'Who to message.'},
+      'phone': {'type': 'string', 'description': 'Phone number.'},
+      'username': {'type': 'string', 'description': 'Telegram username.'},
     },
     'required': <String>['action'],
   };

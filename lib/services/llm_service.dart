@@ -28,6 +28,36 @@ class LlmAnswer {
   final Map<String, dynamic>? toolResult;
 }
 
+/// Spoken/displayed when even a fresh, context-free retry does not fit
+/// the model's token window. Friendly on purpose: the user should never
+/// see the raw engine exception.
+const String contextLimitFallbackText =
+    'Sorry, that was too long for my built-in brain. Please try a shorter command.';
+
+/// Spoken/displayed when the model layer fails parsing a numeric value
+/// ("Invalid double" from the engine/packages). Handled like a context
+/// failure: one fresh retry, then this friendly line, never the raw text.
+const String invalidDoubleFallbackText =
+    'Sorry, I could not do that. Please try again.';
+
+/// True when [error] is a numeric-parse failure from the model layer.
+bool isInvalidDoubleError(Object error) {
+  final text = error.toString().toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+  return text.contains('invaliddouble');
+}
+
+/// True when [error] means the model ran out of context tokens, whatever
+/// wording or type name the engine used for that failure.
+bool isContextLimitError(Object error) {
+  final text = error.toString().toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
+  return text.contains('contextlimit') ||
+      text.contains('tokenlimit') ||
+      text.contains('contextlength') ||
+      text.contains('toomanytokens') ||
+      text.contains('exceedscontext') ||
+      text.contains('maxseqlen');
+}
+
 /// Downloads, loads and queries the pinned FunctionGemma model.
 class LlmService {
   LlmService({required this.tools});
@@ -71,7 +101,52 @@ class LlmService {
   }
 
   /// Sends one command and lets the caller execute each requested tool.
+  ///
+  /// A context-limit failure (the 270M model's 1024-token window filling
+  /// up) is retried once from a fresh chat with the extra context dropped,
+  /// and then reported as a friendly short answer instead of throwing the
+  /// raw exception at the user.
   Future<LlmAnswer> ask({
+    required String command,
+    required Future<Map<String, dynamic>> Function(ToolCall) onToolCall,
+    String extraContext = '',
+  }) async {
+    try {
+      return await _askOnce(
+        command: command,
+        onToolCall: onToolCall,
+        extraContext: extraContext,
+      );
+    } on Object catch (error) {
+      final contextFailure = isContextLimitError(error);
+      if (!contextFailure && !isInvalidDoubleError(error)) rethrow;
+      await resetConversation();
+      if (extraContext.isNotEmpty) {
+        try {
+          return await _askOnce(
+            command: command,
+            onToolCall: onToolCall,
+            extraContext: '',
+          );
+        } on Object catch (retryError) {
+          if (isContextLimitError(retryError)) {
+            return const LlmAnswer(text: contextLimitFallbackText);
+          }
+          if (isInvalidDoubleError(retryError)) {
+            return const LlmAnswer(text: invalidDoubleFallbackText);
+          }
+          rethrow;
+        }
+      }
+      return LlmAnswer(
+        text: contextFailure
+            ? contextLimitFallbackText
+            : invalidDoubleFallbackText,
+      );
+    }
+  }
+
+  Future<LlmAnswer> _askOnce({
     required String command,
     required Future<Map<String, dynamic>> Function(ToolCall) onToolCall,
     String extraContext = '',
@@ -80,8 +155,9 @@ class LlmService {
         ? command
         : '$command\n$extraContext';
     // Small local rules do not need the model, so answer them before paying
-    // for a chat reopen.
-    final shortcut = commandShortcut(fullCommand);
+    // for a chat reopen. Match them on the command alone: the appended
+    // context (app/contact hints) must not change what a shortcut reads.
+    final shortcut = commandShortcut(command);
     if (shortcut != null) {
       final result = await onToolCall(shortcut);
       return LlmAnswer(text: '', toolCall: shortcut, toolResult: result);

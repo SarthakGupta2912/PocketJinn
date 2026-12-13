@@ -58,7 +58,28 @@ String _cleanName(String raw) {
 ToolCall? routeAppCommand(String command) {
   final text = command.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
   if (text.isEmpty || text.length > 220) return null;
-  final bare = text.replaceAll(RegExp(r'[?.!]+$'), '').trim();
+  var bare = text.replaceAll(RegExp(r'[?.!]+$'), '').trim();
+  // Spoken commands often arrive as "Hey Jinn, please open YouTube" or
+  // "Can you open Spotify?" (typed commands keep the wake name too, since
+  // only voice transcripts had it stripped earlier). Peel those fillers
+  // so the patterns below see the bare request; peeling must never leave
+  // an empty command behind.
+  bare = bare.replaceFirst(
+    RegExp(r'^(?:hey|hi|hello|okay|ok)\s+(?:jinn|jin|gin)[:, ]+'),
+    '',
+  );
+  var peeled = true;
+  while (peeled) {
+    peeled = false;
+    final match = RegExp(
+      r'^(?:please|can you|could you|will you|just|okay|ok)[, ]+',
+    ).firstMatch(bare);
+    if (match != null && match.group(0)!.length < bare.length) {
+      bare = bare.substring(match.group(0)!.length).trim();
+      peeled = true;
+    }
+  }
+  if (bare.isEmpty) return null;
 
   // 1) Teach a short name: call Instagram 'insta', Instagram ko insta bulao.
   var match = RegExp(
@@ -159,6 +180,20 @@ ToolCall? routeAppCommand(String command) {
         'action': 'play_search',
         'query': match.group(1)!.trim(),
         'category': 'music',
+      },
+    );
+  }
+  // Hinglish play-on-app: "YouTube par funny video chalao".
+  match = RegExp(
+    r"^(.+?)\s+(?:pe|par)\s+(.+?)\s+(?:chalao|bajao|sunao|play)$",
+  ).firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_app_action',
+      arguments: {
+        'action': 'play_search',
+        'app': _cleanName(match.group(1)!),
+        'query': match.group(2)!.trim(),
       },
     );
   }
@@ -362,14 +397,18 @@ ToolCall? routeAppCommand(String command) {
   }
 
   // 12) Plain open, last so richer commands above win first.
-  match = RegExp(r"^(.+?)\s+(?:kholo|chalao)$").firstMatch(bare);
+  match = RegExp(
+    r"^(.+?)\s+(?:kholo|chalao|chalu karo|open karo)$",
+  ).firstMatch(bare);
   if (match != null) {
     final name = _cleanName(match.group(1)!);
     if (name.isNotEmpty && name.length <= 40) {
       return ToolCall(tool: 'open_app', arguments: {'app': name});
     }
   }
-  match = RegExp(r"^(?:open|launch|kholo|chalao)\s+(.+)$").firstMatch(bare);
+  match = RegExp(
+    r"^(?:open|launch|start|kholo|chalao|chalu karo)\s+(.+)$",
+  ).firstMatch(bare);
   if (match != null) {
     var name = _cleanName(match.group(1)!);
     final andAt = name.indexOf(' and ');

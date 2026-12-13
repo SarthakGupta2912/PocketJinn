@@ -143,17 +143,28 @@ class _Parser {
       return value;
     }
     final start = _index;
+    var digitCount = 0;
     while (_index < _text.length && _isDigit(_text.codeUnitAt(_index))) {
       _index++;
+      digitCount++;
     }
     if (_index < _text.length && _text[_index] == '.') {
       _index++;
       while (_index < _text.length && _isDigit(_text.codeUnitAt(_index))) {
         _index++;
+        digitCount++;
       }
     }
-    if (start == _index) throw const FormatException('That sum is not valid.');
-    return double.parse(_text.substring(start, _index));
+    // A lone "." (or "3 + .") has no digits: reject it with our own
+    // message instead of letting double.parse leak "Invalid double".
+    if (digitCount == 0) {
+      throw const FormatException('That sum is not valid.');
+    }
+    final parsed = double.tryParse(_text.substring(start, _index));
+    if (parsed == null) {
+      throw const FormatException('That sum is not valid.');
+    }
+    return parsed;
   }
 
   /// Consumes one character when it matches.

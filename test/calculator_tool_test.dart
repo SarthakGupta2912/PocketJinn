@@ -52,5 +52,15 @@ void main() {
       expect((await calculate(''))['status'], 'error');
       expect((await calculate('1+' * 100))['status'], 'error');
     });
+
+    test('a lone dot is a friendly error, never "Invalid double"', () async {
+      for (final expression in ['.', '3 + .', '3..5']) {
+        final result = await calculate(expression);
+        expect(result['status'], 'error', reason: expression);
+        expect(result['error'], contains('not valid'), reason: expression);
+        expect(result['error'], isNot(contains('Invalid double')));
+      }
+      expect((await calculate('.5+1'))['value'], 1.5);
+    });
   });
 }

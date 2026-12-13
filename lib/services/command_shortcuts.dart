@@ -66,6 +66,11 @@ const List<String> _knownApps = [
   'gallery',
   'contacts',
   'calendar',
+  'spotify',
+  'whatsapp',
+  'telegram',
+  'instagram',
+  'gmail',
 ];
 
 /// True for the common ways of asking the clock for the time.
