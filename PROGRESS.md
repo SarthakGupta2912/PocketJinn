@@ -31,6 +31,7 @@ The current application id is `com.Sarthak.pocket_jinn`.
 | 8 | Always-on assistant and broad tool abilities | Parts 1–3 implemented, device tested; screen-off/reboot checks pending |
 | 9 | Wake word, weather, maps and human-like voice | Implemented; wake retry and positive voice fixed; live wake rounds pending owner |
 | 10 | Phone knowledge: app inventory and per-app skills | Implemented; device tests mostly PASS (see TEST_REPORT_STAGE_10.md); locked-screen visual rounds pending owner |
+| 11 | Do tasks inside any app (capability ladder, agent, teach) | Implemented; scanner/contract/incognito verified live; agent + teach live rounds NOT VERIFIED (tablet locked) — see TEST_REPORT_STAGE_11.md |
 
 ## What exists now
 
@@ -398,3 +399,44 @@ The current application id is `com.Sarthak.pocket_jinn`.
   in Chrome, "search for cars" asks Chrome vs Samsung Internet then
   remembers Chrome, and "search for a petrol pump near me" still uses
   the map nearby search.
+
+## Stage 11: do tasks inside any app (capability ladder)
+
+- Rung 1 (AppFunctions): probed honestly and kept behind a flag. Official
+  docs: Android 16+ only, and calling other apps' functions needs the
+  privileged `EXECUTE_APP_FUNCTIONS` permission reserved for authorized
+  system assistants. The test tablet is Android 12, so the probe reports
+  unavailable and the ladder proceeds at Rung 2. No experimental Jetpack
+  dependency was added.
+- Rung 2 (scanner): per-app exported activities, static shortcuts
+  (android.app.shortcuts XML, labels resolved) and Jinn App Contract
+  actions are scanned natively, cached per package keyed by version, and
+  exposed through list/run capability tools. Chrome incognito was
+  verified live two ways (adb component start, then the assistant) and
+  is a curated skill; intent-filter objects are best-effort (empty from
+  public queries on the Android 12 tablet, documented in code).
+  docs/JINN_APP_CONTRACT.md defines the contract (signature-permission
+  security rules included), and sample_app/ is a tiny Java demo app
+  ("Jinn Demo", 4 actions, same debug signing key) used to verify
+  discovery, dispatch and disappearance on uninstall. The owner still
+  needs to share their real custom app's package name for a private test.
+- Rung 3–5: an accessibility service with compact screen observation,
+  deterministic learned recipes (teach events and successful agent runs,
+  saved only after user confirmation + verified replay), and an agent
+  loop (15 steps / 90 seconds, loop detection, STOP overlay, risky-step
+  confirmations with timeouts, blocked banking/password/payment
+  screens, user deny list, local audit log). Teach mode records taps/
+  typing behind a pill with Stop/Cancel and never records password
+  fields. The agent brain is the existing 270M text model (fresh chat
+  per step via askRaw), not a larger multimodal model: screenshots are
+  therefore skipped entirely (documented here as required, never saved).
+- Safety/UI: capabilities screen (Actions/Shortcuts/Declared actions/
+  Learned skills with Run buttons), agent run screen with live log and
+  big Stop, Settings agent card (screen-control status, learned skills,
+  deny list, audit log). docs/PLAY_POLICY_NOTES.md records that a public
+  Play build will likely need to ship without Rung 4/5.
+- Verified live on the SM T865: scanner labels for Chrome, incognito,
+  contract discovery/dispatch/disappearance for Jinn Demo. Agent loop,
+  teach mode, live recipe replay and STOP timing are unit-tested with
+  fake screens but NOT VERIFIED live (tablet locked throughout) — see
+  TEST_REPORT_STAGE_11.md for the full table and the owner's try list.
