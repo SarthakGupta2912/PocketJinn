@@ -5,20 +5,32 @@ import 'dart:io';
 
 import '../models/tool_call.dart';
 import '../services/android_tool_service.dart';
+import '../services/app_inventory_service.dart';
 import '../services/app_service.dart';
 import '../services/maps_service.dart';
 import '../services/tool_safety_guard.dart';
 import '../services/weather_service.dart';
+import 'add_app_alias_tool.dart';
+import 'app_info_tool.dart';
+import 'app_skills_info_tool.dart';
 import 'base_tool.dart';
 import 'battery_level_tool.dart';
 import 'calculator_tool.dart';
 import 'call_test_contact_tool.dart';
 import 'clear_commands_tool.dart';
+import 'count_apps_tool.dart';
 import 'current_time_tool.dart';
 import 'delete_temp_files_tool.dart';
+import 'device_info_tool.dart';
 import 'get_weather_tool.dart';
+import 'has_app_tool.dart';
+import 'list_apps_tool.dart';
 import 'navigate_to_tool.dart';
+import 'open_app_settings_tool.dart';
 import 'open_app_tool.dart';
+import 'open_play_store_tool.dart';
+import 'recent_apps_tool.dart';
+import 'run_app_action_tool.dart';
 import 'search_nearby_tool.dart';
 import 'send_sms_tool.dart';
 import 'share_my_location_tool.dart';
@@ -26,6 +38,7 @@ import 'show_on_map_tool.dart';
 import 'set_alarm_tool.dart';
 import 'stop_everything_tool.dart';
 import 'turn_off_wake_tool.dart';
+import 'uninstall_app_tool.dart';
 
 /// Stores tools, creates declarations and safely dispatches calls.
 class ToolRegistry {
@@ -38,31 +51,47 @@ class ToolRegistry {
     MapsService? maps,
     AppService? apps,
     WeatherService? weather,
-  }) : _tools = [
-         const CurrentTimeTool(),
-         ClearCommandsTool(clearCommands: clearCommands),
-         CallTestContactTool(androidTools: androidTools),
-         SendSmsTool(androidTools: androidTools),
-         BatteryLevelTool(androidTools: androidTools),
-         const CalculatorTool(),
-         SetAlarmTool(androidTools: androidTools),
-         StopEverythingTool(
-           stopVoice: stopVoice ?? () async {},
-           clearCommands: clearCommands,
-         ),
-         DeleteTempFilesTool(
-           directory: tempDirectory ?? () async => Directory.systemTemp,
-         ),
-         TurnOffWakeTool(stopWake: stopWake ?? () async {}),
-         GetWeatherTool(weather: weather ?? WeatherService()),
-         OpenAppTool(apps: apps ?? const AppService()),
-         NavigateToTool(maps: maps ?? const MapsService()),
-         SearchNearbyTool(maps: maps ?? const MapsService()),
-         ShowOnMapTool(maps: maps ?? const MapsService()),
-         ShareMyLocationTool(maps: maps ?? const MapsService()),
-       ];
+    AppInventoryService? inventory,
+  }) {
+    final inv = inventory ?? AppInventoryService();
+    _tools = [
+      const CurrentTimeTool(),
+      ClearCommandsTool(clearCommands: clearCommands),
+      CallTestContactTool(androidTools: androidTools),
+      SendSmsTool(androidTools: androidTools),
+      BatteryLevelTool(androidTools: androidTools),
+      const CalculatorTool(),
+      SetAlarmTool(androidTools: androidTools),
+      StopEverythingTool(
+        stopVoice: stopVoice ?? () async {},
+        clearCommands: clearCommands,
+      ),
+      DeleteTempFilesTool(
+        directory: tempDirectory ?? () async => Directory.systemTemp,
+      ),
+      TurnOffWakeTool(stopWake: stopWake ?? () async {}),
+      GetWeatherTool(weather: weather ?? WeatherService()),
+      OpenAppTool(apps: apps ?? const AppService(), inventory: inv),
+      NavigateToTool(maps: maps ?? const MapsService()),
+      SearchNearbyTool(maps: maps ?? const MapsService()),
+      ShowOnMapTool(maps: maps ?? const MapsService()),
+      ShareMyLocationTool(maps: maps ?? const MapsService()),
+      ListAppsTool(inventory: inv),
+      HasAppTool(inventory: inv),
+      AppInfoTool(inventory: inv),
+      RecentAppsTool(inventory: inv),
+      CountAppsTool(inventory: inv),
+      OpenAppSettingsTool(inventory: inv),
+      UninstallAppTool(inventory: inv),
+      DeviceInfoTool(inventory: inv),
+      OpenPlayStoreTool(inventory: inv),
+      AppSkillsInfoTool(inventory: inv),
+      RunAppActionTool(inventory: inv),
+      AddAppAliasTool(inventory: inv),
+    ];
+  }
 
-  final List<BaseTool> _tools;
+  late final List<BaseTool> _tools;
 
   /// Returns the tools that the language model may call.
   List<BaseTool> get tools => List.unmodifiable(_tools);

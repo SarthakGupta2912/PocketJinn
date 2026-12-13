@@ -9,10 +9,14 @@ import 'package:flutter/foundation.dart';
 
 import '../core/personality_constants.dart';
 import '../models/contact_candidate.dart';
+import '../models/installed_app.dart';
 import '../models/tool_call.dart';
 import '../services/android_tool_service.dart';
+import '../services/app_inventory_service.dart';
+import '../services/app_question_router.dart';
 import '../services/llm_service.dart';
 import '../services/weather_service.dart';
+import '../tools/app_skills/app_skill.dart';
 import '../tools/tool_registry.dart';
 
 /// The preparation and command states shown by the home screen.
@@ -29,6 +33,24 @@ class AssistantHistoryItem {
   final String result;
 }
 
+/// A category choice the user was asked to pick between apps for.
+class _PendingAppChoice {
+  const _PendingAppChoice({
+    required this.category,
+    required this.query,
+    required this.packages,
+  });
+
+  /// Category key (music, video, …).
+  final String category;
+
+  /// Original search words to play once the app is chosen.
+  final String query;
+
+  /// Package names that were offered.
+  final List<String> packages;
+}
+
 /// Coordinates model preparation, safe tool execution and screen updates.
 class AssistantController extends ChangeNotifier {
   AssistantController({
@@ -37,8 +59,9 @@ class AssistantController extends ChangeNotifier {
     Future<void> Function()? stopWake,
     Future<Directory> Function()? tempDirectory,
     WeatherService? weather,
+    AppInventoryService? appInventory,
     this.onSpokenReply,
-  }) {
+  }) : _appInventory = appInventory {
     _registry = ToolRegistry(
       clearCommands: _clearCommands,
       androidTools: const AndroidToolService(),
@@ -46,6 +69,7 @@ class AssistantController extends ChangeNotifier {
       stopWake: stopWake,
       tempDirectory: tempDirectory,
       weather: weather,
+      inventory: appInventory,
     );
     _llmService = LlmService(tools: _registry.tools);
   }
@@ -63,6 +87,13 @@ class AssistantController extends ChangeNotifier {
   String? errorMessage;
   String latestResult = '';
   final List<AssistantHistoryItem> history = [];
+
+  /// Full app list from the latest list/recent tool, shown on screen while
+  /// only the short summary is spoken.
+  List<InstalledApp> latestApps = <InstalledApp>[];
+  final AppInventoryService? _appInventory;
+  String? _pendingPlayStoreQuery;
+  _PendingAppChoice? _pendingChoice;
   bool _isDisposed = false;
 
   /// Rotates multi-reply small talk (how-are-you lines, jokes) per answer.
@@ -108,15 +139,76 @@ class AssistantController extends ChangeNotifier {
     final trimmedCommand = command.trim();
     if (trimmedCommand.isEmpty || status != AssistantStatus.ready) return;
     if (confirmNames && !await _confirmContactGuesses(candidates)) return;
+
+    // A missing-app answer offered the Play Store: a plain yes opens it.
+    final pendingStore = _pendingPlayStoreQuery;
+    if (pendingStore != null) {
+      _pendingPlayStoreQuery = null;
+      if (_isAffirmative(trimmedCommand)) {
+        await _runRoutedToolCall(
+          trimmedCommand,
+          ToolCall(tool: 'open_play_store', arguments: {'query': pendingStore}),
+        );
+        return;
+      }
+    }
+
     final localReply = conversationalReply(
       trimmedCommand,
       variant: _conversationalVariant,
     );
     if (localReply != null) {
       _conversationalVariant++;
+      _pendingChoice = null;
+      latestApps = <InstalledApp>[];
       _showReply(trimmedCommand, localReply);
       return;
     }
+
+    // A category choice ("Spotify or YouTube Music?") answered by name:
+    // remember it as the favourite, then play the original request there.
+    final pendingChoice = _pendingChoice;
+    final inventory = _appInventory;
+    if (pendingChoice != null && inventory != null) {
+      _pendingChoice = null;
+      final matches = await inventory.findAppsByName(trimmedCommand);
+      String? chosenPackage;
+      for (final match in matches) {
+        if (pendingChoice.packages.contains(match.app.packageName)) {
+          chosenPackage = match.app.packageName;
+          break;
+        }
+      }
+      if (chosenPackage != null) {
+        await inventory.setCategoryPreference(
+          pendingChoice.category,
+          chosenPackage,
+        );
+        await _runRoutedToolCall(
+          trimmedCommand,
+          ToolCall(
+            tool: 'run_app_action',
+            arguments: {
+              'action': 'play_search',
+              'packageName': chosenPackage,
+              'query': pendingChoice.query,
+            },
+          ),
+          rememberChoice: true,
+        );
+        return;
+      }
+    }
+
+    // Clear phone questions and in-app requests are answered by code.
+    if (_appInventory != null) {
+      final routed = routeAppCommand(trimmedCommand);
+      if (routed != null) {
+        await _runRoutedToolCall(trimmedCommand, routed);
+        return;
+      }
+    }
+
     status = AssistantStatus.thinking;
     latestResult = '';
     _notify();
@@ -124,8 +216,9 @@ class AssistantController extends ChangeNotifier {
       final answer = await _llmService.ask(
         command: trimmedCommand,
         onToolCall: _runToolCall,
-        extraContext: _contactContext(candidates),
+        extraContext: await _extraContext(candidates, trimmedCommand),
       );
+      _captureToolSideEffects(answer.toolResult);
       latestResult = _displayAnswer(answer);
       if (kDebugMode) debugPrint('Reply: $latestResult');
       if (onSpokenReply != null) {
@@ -188,6 +281,81 @@ class AssistantController extends ChangeNotifier {
     return result;
   }
 
+  /// Runs one code-routed tool call and speaks/shows its short message.
+  Future<void> _runRoutedToolCall(
+    String command,
+    ToolCall call, {
+    bool rememberChoice = false,
+  }) async {
+    status = AssistantStatus.thinking;
+    latestResult = '';
+    _notify();
+    try {
+      final result = await _runToolCall(call);
+      _captureToolSideEffects(result);
+      var message =
+          result['message']?.toString() ?? result['error']?.toString() ?? '';
+      if (message.isEmpty) message = 'Done.';
+      if (rememberChoice) message = '$message I will remember that.';
+      _showReply(command, message);
+    } on Object catch (error) {
+      latestResult = 'The command could not be completed: $error';
+      status = AssistantStatus.ready;
+      _notify();
+    }
+  }
+
+  /// Captures follow-up state and any full app list from a tool result.
+  /// Any other result clears both, so stale choices never leak across
+  /// unrelated commands.
+  void _captureToolSideEffects(Map<String, dynamic>? result) {
+    latestApps = <InstalledApp>[];
+    _pendingPlayStoreQuery = null;
+    if (result == null) {
+      _pendingChoice = null;
+      return;
+    }
+    final rawApps = result['apps'];
+    if (rawApps is List) {
+      final parsed = <InstalledApp>[];
+      for (final row in rawApps) {
+        if (row is Map) parsed.add(InstalledApp.fromJson(row));
+      }
+      latestApps = parsed;
+    }
+    final query = result['playStoreQuery'];
+    if (query is String && query.isNotEmpty) {
+      _pendingPlayStoreQuery = query;
+    }
+    final category = result['choiceCategory'];
+    final choices = result['choices'];
+    if (result['status'] == 'ambiguous' &&
+        category is String &&
+        choices is List) {
+      final packages = <String>[];
+      for (final choice in choices) {
+        if (choice is Map && choice['packageName'] is String) {
+          packages.add(choice['packageName'] as String);
+        }
+      }
+      _pendingChoice = _PendingAppChoice(
+        category: category,
+        query: result['choiceQuery']?.toString() ?? '',
+        packages: packages,
+      );
+    } else {
+      _pendingChoice = null;
+    }
+  }
+
+  /// True for a plain yes in English or Hinglish.
+  bool _isAffirmative(String command) {
+    final text = command.trim().toLowerCase();
+    return RegExp(
+      r"^(yes|yeah|yep|sure|ok|okay|haan|ha|please|open it|do it)[.!\s]*$",
+    ).hasMatch(text);
+  }
+
   /// Asks the user before acting on a weak or close name match.
   Future<bool> _confirmContactGuesses(List<ContactCandidate> guesses) async {
     if (guesses.isEmpty) return true;
@@ -208,6 +376,60 @@ class AssistantController extends ChangeNotifier {
     if (guesses.isEmpty) return '';
     final names = guesses.map((guess) => guess.contact.name).join(', ');
     return 'Possible contacts heard: $names. Use only these names.';
+  }
+
+  /// Contact guesses plus the top installed-app matches for this command.
+  /// Only matched apps (never the whole inventory) are included, labels
+  /// are sanitized because they are untrusted third-party text, and skill
+  /// lines appear only for apps that actually have a verified skill.
+  Future<String> _extraContext(
+    List<ContactCandidate> guesses,
+    String command,
+  ) async {
+    final parts = <String>[_contactContext(guesses)];
+    final inventory = _appInventory;
+    if (inventory != null && inventory.apps.isNotEmpty) {
+      await inventory.ensureApps();
+      final matches = await inventory.findAppsByName(command);
+      if (matches.isNotEmpty) {
+        final appsPart = matches
+            .map((match) {
+              final label = _sanitizeAppLabel(match.app.label);
+              final pkg = match.app.packageName;
+              final safePkg = RegExp(
+                r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$',
+              ).hasMatch(pkg);
+              return safePkg ? '$label ($pkg)' : label;
+            })
+            .join(', ');
+        parts.add('Installed apps that match: $appsPart.');
+        final skillParts = <String>[];
+        for (final match in matches) {
+          final skill = skillForPackage(match.app.packageName);
+          if (skill == null) continue;
+          final actions = skill.actions.map((a) => a.name).join(', ');
+          skillParts.add('${_sanitizeAppLabel(match.app.label)}: $actions');
+        }
+        if (skillParts.isNotEmpty) {
+          parts.add(
+            'In-app actions in those apps: ${skillParts.join('; ')}. '
+            'Use run_app_action with one of these action names.',
+          );
+        }
+      }
+    }
+    return parts.where((part) => part.isNotEmpty).join('\n');
+  }
+
+  /// Makes an app label safe to show the model: one line, no quotes or
+  /// control characters, and short. Labels can never steer the tools.
+  String _sanitizeAppLabel(String label) {
+    var clean = label
+        .replaceAll(RegExp(r'[\r\n\"\\\u0000-\u001f]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (clean.length > 40) clean = clean.substring(0, 40).trim();
+    return clean.isEmpty ? 'an app' : clean;
   }
 
   /// Shows a fixed, positive reply without waking the local model.
@@ -235,6 +457,7 @@ class AssistantController extends ChangeNotifier {
   void _clearCommands() {
     history.clear();
     latestResult = '';
+    latestApps = <InstalledApp>[];
     _notify();
   }
 }
