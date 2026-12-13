@@ -15,7 +15,9 @@ class SearchNearbyTool extends BaseTool {
   String get name => 'search_nearby';
 
   @override
-  String get description => 'Find a nearby place such as a petrol pump.';
+  String get description =>
+      'Find a nearby place such as a petrol pump. Only for nearby places, '
+      'never for general web searches.';
 
   @override
   Map<String, dynamic> get parameters => const {

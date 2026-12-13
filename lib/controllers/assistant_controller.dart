@@ -40,16 +40,20 @@ class _PendingAppChoice {
     required this.category,
     required this.query,
     required this.packages,
+    this.action = 'play_search',
   });
 
-  /// Category key (music, video, …).
+  /// Category key (music, video, browser, …).
   final String category;
 
-  /// Original search words to play once the app is chosen.
+  /// Original search words to run once the app is chosen.
   final String query;
 
   /// Package names that were offered.
   final List<String> packages;
+
+  /// The action originally requested in that category.
+  final String action;
 }
 
 /// Coordinates model preparation, safe tool execution and screen updates.
@@ -192,7 +196,7 @@ class AssistantController extends ChangeNotifier {
           ToolCall(
             tool: 'run_app_action',
             arguments: {
-              'action': 'play_search',
+              'action': pendingChoice.action,
               'packageName': chosenPackage,
               'query': pendingChoice.query,
             },
@@ -368,6 +372,7 @@ class AssistantController extends ChangeNotifier {
         category: category,
         query: result['choiceQuery']?.toString() ?? '',
         packages: packages,
+        action: result['choiceAction']?.toString() ?? 'play_search',
       );
     } else {
       _pendingChoice = null;
@@ -445,9 +450,7 @@ class AssistantController extends ChangeNotifier {
           skillParts.add('${_sanitizeAppLabel(match.app.label)}: $actions');
         }
         if (skillParts.isNotEmpty) {
-          parts.add(
-            'In-app actions in those apps: ${skillParts.join('; ')}.',
-          );
+          parts.add('In-app actions in those apps: ${skillParts.join('; ')}.');
         }
       }
     }

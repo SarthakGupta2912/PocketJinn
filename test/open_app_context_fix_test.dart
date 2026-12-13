@@ -53,6 +53,48 @@ void main() {
     });
   });
 
+  group('compound open-and-search goes to one app', () {
+    test('"open chrome and search for cars" searches in Chrome', () {
+      final call = routeAppCommand('open chrome and search for cars')!;
+      expect(call.tool, 'run_app_action');
+      expect(call.arguments['action'], 'search');
+      expect(call.arguments['app'], contains('chrome'));
+      expect(call.arguments['query'], 'cars');
+    });
+
+    test('"open YouTube and search for funny videos"', () {
+      final call = routeAppCommand('open YouTube and search for funny videos')!;
+      expect(call.tool, 'run_app_action');
+      expect(call.arguments['app'], contains('youtube'));
+      expect(call.arguments['query'], contains('funny videos'));
+    });
+
+    test('"open Spotify and play Arijit Singh"', () {
+      final call = routeAppCommand('open Spotify and play Arijit Singh')!;
+      expect(call.arguments['action'], 'play_search');
+      expect(call.arguments['app'], contains('spotify'));
+    });
+
+    test('bare web search goes to the browser, not maps', () {
+      final call = routeAppCommand('search for cars')!;
+      expect(call.tool, 'run_app_action');
+      expect(call.arguments['action'], 'search');
+      expect(call.arguments['category'], 'browser');
+      expect(call.arguments['query'], 'cars');
+    });
+
+    test('named-app bare search stays in that app', () {
+      final call = routeAppCommand('search for funny cats on YouTube')!;
+      expect(call.arguments['app'], contains('youtube'));
+      expect(call.arguments.containsKey('category'), isFalse);
+    });
+
+    test('place searches stay with the map tools', () {
+      expect(routeAppCommand('search for a petrol pump near me'), isNull);
+      expect(routeAppCommand('find a restaurant near me'), isNull);
+    });
+  });
+
   group('model tool declarations fit the token window', () {
     test('code-routed tools are executable but not model-declared', () {
       final registry = ToolRegistry(

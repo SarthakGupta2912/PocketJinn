@@ -644,6 +644,34 @@ void main() {
       expect(inventory.openedPackage, 'com.android.settings');
     });
 
+    test('search on YouTube uses its play_search skill', () async {
+      final tool = RunAppActionTool(inventory: inventory);
+      final result = await tool.run({
+        'action': 'search',
+        'app': 'YouTube',
+        'query': 'funny cats',
+      });
+      expect(result['status'], 'success');
+      expect(inventory.skillUri, contains('youtube.com/results'));
+      expect(inventory.skillUri, contains('funny+cats'));
+    });
+
+    test('missing Chrome falls back to the only browser, honestly', () async {
+      final noChrome = FakeAppInventory([
+        fakeApp('Firefox', 'org.mozilla.firefox', category: 'browser'),
+      ]);
+      final tool = RunAppActionTool(inventory: noChrome);
+      final result = await tool.run({
+        'action': 'search',
+        'app': 'chrome',
+        'query': 'cars',
+      });
+      // Firefox has no verified skill: it opens, and Jinn says so.
+      expect(result['status'], 'unsupported');
+      expect(noChrome.openedPackage, 'org.mozilla.firefox');
+      expect(result['message'], contains('do not know how to do that'));
+    });
+
     test('skills info lists friendly actions', () async {
       final tool = AppSkillsInfoTool(inventory: inventory);
       final info = await tool.run({'app': 'WhatsApp'});

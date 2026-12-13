@@ -34,6 +34,14 @@ const Map<String, String> _categoryWords = {
   'productivity': 'productivity',
 };
 
+/// True when a search is about a nearby place, which belongs to the map
+/// tools rather than a web browser search.
+bool _isPlaceSearch(String query) {
+  return RegExp(
+    r'\b(near|nearby|around|restaurant|restaurants|petrol|fuel|hotel|hotels|hospital|pharmacy|atm|direction|directions|route|traffic)\b',
+  ).hasMatch(query);
+}
+
 /// Finds a category key mentioned in [text], or null.
 String? _mentionedCategory(String text) {
   for (final word in text.split(RegExp(r'[^a-z]+'))) {
@@ -209,6 +217,51 @@ ToolCall? routeAppCommand(String command) {
         'action': 'play_search',
         'query': match.group(1)!.trim(),
         'category': 'music',
+      },
+    );
+  }
+
+  // 4b) Compound requests: one breath, two parts, ONE action. Without
+  // this, "open Chrome and search for cars" was truncated to a plain
+  // open (or fell to the model and landed on a maps search). The named
+  // app owns the whole request.
+  match = RegExp(
+    r"^(?:open|launch|start|kholo)\s+(.+?)\s+and\s+(?:search|google|look\s+up|find)\s+(?:for\s+)?(.+)$",
+  ).firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_app_action',
+      arguments: {
+        'action': 'search',
+        'app': _cleanName(match.group(1)!),
+        'query': match.group(2)!.trim(),
+      },
+    );
+  }
+  match = RegExp(
+    r"^(?:open|launch|start|kholo)\s+(.+?)\s+and\s+play\s+(.+)$",
+  ).firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_app_action',
+      arguments: {
+        'action': 'play_search',
+        'app': _cleanName(match.group(1)!),
+        'query': match.group(2)!.trim(),
+      },
+    );
+  }
+  match = RegExp(
+    r"^(?:open|launch|start|kholo)\s+(.+?)\s+and\s+send\s+(.+?)\s+to\s+(.+)$",
+  ).firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_app_action',
+      arguments: {
+        'action': 'send_message',
+        'app': _cleanName(match.group(1)!),
+        'text': match.group(2)!.trim(),
+        'contactName': _cleanName(match.group(3)!),
       },
     );
   }
@@ -394,6 +447,36 @@ ToolCall? routeAppCommand(String command) {
       bare.contains('how much space') ||
       bare.contains('phone model')) {
     return const ToolCall(tool: 'device_info', arguments: {});
+  }
+
+  // 11b) Bare web search: "search for cars", "search for funny cats on
+  // YouTube". Defaults to the browser category — never the maps nearby
+  // tool, which is reserved for place searches (see _isPlaceSearch).
+  match = RegExp(
+    r"^(?:search|google|look up|look for|find)(?:\s+for)?\s+(.+?)(?:\s+(?:on|in|using)\s+(.+))?$",
+  ).firstMatch(bare);
+  if (match != null) {
+    final query = match.group(1)!.trim();
+    final appHint = match.group(2) == null ? '' : _cleanName(match.group(2)!);
+    final webHint = const {
+      'web',
+      'internet',
+      'google',
+      'browser',
+    }.contains(appHint);
+    if (query.isNotEmpty &&
+        !query.startsWith('me ') &&
+        !_isPlaceSearch(query)) {
+      return ToolCall(
+        tool: 'run_app_action',
+        arguments: {
+          'action': 'search',
+          'query': query,
+          if (appHint.isNotEmpty && !webHint) 'app': appHint,
+          if (appHint.isEmpty || webHint) 'category': 'browser',
+        },
+      );
+    }
   }
 
   // 12) Plain open, last so richer commands above win first.

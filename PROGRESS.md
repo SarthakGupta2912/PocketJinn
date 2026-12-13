@@ -388,3 +388,13 @@ The current application id is `com.Sarthak.pocket_jinn`.
   calculator rejects a lone dot itself. Verified on the SM T865:
   "please open YouTube", bare "YouTube", "play a video on YouTube" and
   "battery level" (23%, charging) all answer correctly.
+- Follow-up fix: compound requests such as "open Chrome and search for
+  cars" now run as one in-app search in the named app (previously they
+  were truncated to a plain open, and a bare follow-up "search for cars"
+  could land on the maps nearby tool). Bare web searches default to the
+  browser category (asking once and remembering when several browsers
+  exist), place searches still go to maps, and "YouTube par ... chalao"
+  plays in YouTube. Verified on the SM T865: the compound phrase searches
+  in Chrome, "search for cars" asks Chrome vs Samsung Internet then
+  remembers Chrome, and "search for a petrol pump near me" still uses
+  the map nearby search.

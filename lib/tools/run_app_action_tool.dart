@@ -17,6 +17,23 @@ import 'app_skills/app_skill.dart';
 import 'app_tool_helpers.dart';
 import 'base_tool.dart';
 
+/// Spoken app names that really mean "any app of this category" when the
+/// named one is not installed (for example any browser when Chrome is
+/// missing).
+const Map<String, String> _categorySynonyms = {
+  'chrome': 'browser',
+  'browser': 'browser',
+  'internet': 'browser',
+  'web': 'browser',
+  'google': 'browser',
+  'maps': 'maps',
+  'google maps': 'maps',
+  'map app': 'maps',
+  'music app': 'music',
+  'music player': 'music',
+  'video app': 'video',
+};
+
 /// Runs one documented in-app action on an installed app.
 class RunAppActionTool extends BaseTool {
   const RunAppActionTool({required this.inventory});
@@ -92,7 +109,14 @@ class RunAppActionTool extends BaseTool {
             'do that inside this app yet.',
       };
     }
-    final skillAction = skill.actionNamed(action);
+    // YouTube/Spotify call their search "play_search"; a plain search
+    // request to them means exactly that.
+    var effectiveAction = action;
+    var skillAction = skill.actionNamed(effectiveAction);
+    if (skillAction == null && action == 'search') {
+      effectiveAction = 'play_search';
+      skillAction = skill.actionNamed(effectiveAction);
+    }
     if (skillAction == null) {
       final available = skill.actions.map((a) => a.description).join('; ');
       return {
@@ -121,7 +145,11 @@ class RunAppActionTool extends BaseTool {
     final contactProblem = _applyContactRule(action, arguments, parameters);
     if (contactProblem != null) return contactProblem;
 
-    final spec = skill.buildIntent(action, parameters, app.packageName);
+    final spec = skill.buildIntent(
+      effectiveAction,
+      parameters,
+      app.packageName,
+    );
     if (spec == null) {
       return {'status': 'error', 'message': _missingDetailMessage(action)};
     }
@@ -169,6 +197,9 @@ class RunAppActionTool extends BaseTool {
           'message': ambiguousMessage(resolution.candidates),
         };
       }
+      // "Chrome" with no Chrome installed still means: use my browser.
+      final synonym = _categorySynonyms[appName.toLowerCase().trim()];
+      if (synonym != null) return _resolveCategory(arguments, synonym);
       return {
         'status': 'not_found',
         'playStoreQuery': appName,
@@ -178,40 +209,50 @@ class RunAppActionTool extends BaseTool {
     }
     final category = appStringArg(arguments, 'category');
     if (category.isNotEmpty) {
-      final preferred = inventory.preferredPackageForCategory(category);
-      if (preferred != null) {
-        for (final app in inventory.apps) {
-          if (app.packageName == preferred) return app;
-        }
-      }
-      final inCategory = inventory.appsInCategory(category);
-      if (inCategory.length == 1) return inCategory.first;
-      if (inCategory.length > 1) {
-        final choices = inCategory.take(4).toList();
-        return {
-          'status': 'ambiguous',
-          'choiceCategory': category,
-          'choiceQuery': appStringArg(arguments, 'query'),
-          'choices': [
-            for (final app in choices)
-              {'label': app.label, 'packageName': app.packageName},
-          ],
-          'message':
-              'Which app: ${joinSpokenNames(choices.map((a) => a.label).toList())}? '
-              'I will remember your choice.',
-        };
-      }
-      return {
-        'status': 'not_found',
-        'playStoreQuery': appCategoryLabel(category).toLowerCase(),
-        'message':
-            'No ${appCategoryLabel(category).toLowerCase()} app is installed. '
-            'Want me to open the Play Store page?',
-      };
+      return _resolveCategory(arguments, category);
     }
     return const {
       'status': 'error',
       'message': 'Say which app, or say music or video.',
+    };
+  }
+
+  /// Category resolution: saved favourite, then the only app, then a
+  /// spoken choice, then an honest Play Store offer.
+  Future<Object> _resolveCategory(
+    Map<String, dynamic> arguments,
+    String category,
+  ) async {
+    final preferred = inventory.preferredPackageForCategory(category);
+    if (preferred != null) {
+      for (final app in inventory.apps) {
+        if (app.packageName == preferred) return app;
+      }
+    }
+    final inCategory = inventory.appsInCategory(category);
+    if (inCategory.length == 1) return inCategory.first;
+    if (inCategory.length > 1) {
+      final choices = inCategory.take(4).toList();
+      return {
+        'status': 'ambiguous',
+        'choiceCategory': category,
+        'choiceAction': appStringArg(arguments, 'action'),
+        'choiceQuery': appStringArg(arguments, 'query'),
+        'choices': [
+          for (final app in choices)
+            {'label': app.label, 'packageName': app.packageName},
+        ],
+        'message':
+            'Which app: ${joinSpokenNames(choices.map((a) => a.label).toList())}? '
+            'I will remember your choice.',
+      };
+    }
+    return {
+      'status': 'not_found',
+      'playStoreQuery': appCategoryLabel(category).toLowerCase(),
+      'message':
+          'No ${appCategoryLabel(category).toLowerCase()} app is installed. '
+          'Want me to open the Play Store page?',
     };
   }
 
