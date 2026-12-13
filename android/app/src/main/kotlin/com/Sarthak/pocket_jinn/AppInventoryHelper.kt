@@ -241,16 +241,16 @@ object AppInventoryHelper {
             false
         }
         return mapOf(
-            "available" to managerPresent && permitted,
+            "available" to (managerPresent && permitted),
             "sdkInt" to sdk,
             "androidVersion" to (Build.VERSION.RELEASE ?: ""),
-            "reason" to when {
+            "reason" to (when {
                 !managerPresent ->
                     "AppFunctionManager is not present on this Android 16 build"
                 !permitted ->
                     "EXECUTE_APP_FUNCTIONS is not granted to this app (system-assistant only)"
                 else -> "AppFunctions obtainable on this device"
-            },
+            }),
         )
     }
 
