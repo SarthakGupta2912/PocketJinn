@@ -277,7 +277,7 @@ object AppInventoryBridge {
         for ((key, value) in extras) {
             val name = key.toString()
             val text = value?.toString() ?: continue
-            if (name.endsWith("_TIME_MS")) {
+            if (name.endsWith("_TIME_MS") || name == "beginTime" || name == "endTime") {
                 text.toLongOrNull()?.let { intent.putExtra(name, it) }
             } else {
                 intent.putExtra(name, text)
