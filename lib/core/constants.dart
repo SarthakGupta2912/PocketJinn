@@ -85,6 +85,9 @@ const int maxVisibleRecentCommands = 5;
 /// Android channel shared with MainActivity for real phone actions.
 const String androidToolsChannelName = 'com.Sarthak.pocket_jinn/android_tools';
 
+/// Channel used by the on-device installed-app inventory.
+const String appInventoryChannelName = 'com.Sarthak.pocket_jinn/app_inventory';
+
 /// Channel used by native code to send debug broadcast events to Dart.
 const String debugCallbackChannelName =
     'com.Sarthak.pocket_jinn/debug_callbacks';

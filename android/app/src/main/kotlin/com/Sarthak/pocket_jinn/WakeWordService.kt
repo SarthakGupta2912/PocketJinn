@@ -15,6 +15,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.LauncherApps
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -23,6 +24,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.UserHandle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -301,6 +303,73 @@ class WakeWordService : Service() {
         }
     }
 
+    // Package changes for this profile. Registered dynamically here (not in
+    // the manifest) because manifest receivers cannot reliably receive
+    // PACKAGE_ADDED/REMOVED/REPLACED while the app is stopped; this service
+    // is exactly when Pocket Jinn is alive in the background.
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val packageName = intent.data?.schemeSpecificPart ?: return
+            val removed = intent.action == Intent.ACTION_PACKAGE_REMOVED
+            AppInventoryBridge.notifyPackageChanged(
+                packageName,
+                removed,
+                AppInventoryHelper.currentSerial(context),
+            )
+        }
+    }
+
+    // Package changes in work/cloned profiles never arrive as broadcasts
+    // (PackageManager does not deliver them), so LauncherApps covers those.
+    private val launcherAppsCallback = object : LauncherApps.Callback() {
+        override fun onPackageAdded(packageName: String, user: UserHandle) {
+            notifyProfileChange(packageName, user, removed = false)
+        }
+
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            notifyProfileChange(packageName, user, removed = true)
+        }
+
+        override fun onPackageChanged(packageName: String, user: UserHandle) {
+            notifyProfileChange(packageName, user, removed = false)
+        }
+
+        override fun onPackagesAvailable(
+            packageNames: Array<out String>,
+            user: UserHandle,
+            replacing: Boolean,
+        ) {
+            for (packageName in packageNames) {
+                notifyProfileChange(packageName, user, removed = false)
+            }
+        }
+
+        override fun onPackagesUnavailable(
+            packageNames: Array<out String>,
+            user: UserHandle,
+            replacing: Boolean,
+        ) {
+            if (!replacing) {
+                for (packageName in packageNames) {
+                    notifyProfileChange(packageName, user, removed = true)
+                }
+            }
+        }
+
+        private fun notifyProfileChange(
+            packageName: String,
+            user: UserHandle,
+            removed: Boolean,
+        ) {
+            AppInventoryBridge.notifyPackageChanged(
+                packageName,
+                removed,
+                AppInventoryHelper.serialFor(this@WakeWordService, user),
+            )
+        }
+    }
+    private var launcherAppsRegistered = false
+
     /// Creates the channels, holds the CPU awake and shows the notification.
     override fun onCreate() {
         super.onCreate()
@@ -312,6 +381,27 @@ class WakeWordService : Service() {
             IntentFilter(OVERLAY_ACTION),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        val packageFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        // System package broadcasts are protected, so EXPORTED is correct
+        // here and required by Android 13+ for context-registered receivers.
+        ContextCompat.registerReceiver(
+            this,
+            packageReceiver,
+            packageFilter,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
+        try {
+            getSystemService(LauncherApps::class.java)
+                ?.registerCallback(launcherAppsCallback, handler)
+            launcherAppsRegistered = true
+        } catch (error: Exception) {
+            launcherAppsRegistered = false
+        }
         if (isOverlayEnabled(this) && canDrawOverlay(this)) addOverlay()
         startedAtMillis = System.currentTimeMillis()
         lastHeartbeatMillis = startedAtMillis
@@ -388,6 +478,20 @@ class WakeWordService : Service() {
             unregisterReceiver(overlayReceiver)
         } catch (error: Exception) {
             // The receiver may already be gone.
+        }
+        try {
+            unregisterReceiver(packageReceiver)
+        } catch (error: Exception) {
+            // The receiver may already be gone.
+        }
+        if (launcherAppsRegistered) {
+            try {
+                getSystemService(LauncherApps::class.java)
+                    ?.unregisterCallback(launcherAppsCallback)
+            } catch (error: Exception) {
+                // The callback may already be gone.
+            }
+            launcherAppsRegistered = false
         }
         wakeLock?.let { lock ->
             if (lock.isHeld) lock.release()

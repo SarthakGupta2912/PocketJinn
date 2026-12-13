@@ -74,6 +74,7 @@ class MainActivity : FlutterActivity() {
             TtsBridge.handle(this, call, result)
         }
         WakeBridge.attach(flutterEngine, this)
+        AppInventoryBridge.attach(flutterEngine, this)
         speechBridge?.registerDebugReceiver()
         requestTestAudioPermission()
     }
@@ -123,6 +124,7 @@ class MainActivity : FlutterActivity() {
         speechBridge?.dispose()
         speechBridge = null
         WakeBridge.detachActivity(this)
+        AppInventoryBridge.detachActivity(this)
         // Keep TtsBridge alive: it uses the application context, and a wake
         // reply must still be spoken after this activity is swiped away.
         super.onDestroy()

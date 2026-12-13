@@ -16,11 +16,25 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Lets device info say Wi-Fi vs mobile data (never the network name). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />
-    <!-- Android 11+ hides other apps unless we declare what we look for. -->
+    <!-- Android 11+ package visibility: the system filters what an app can
+         see about other installed apps. Per the official docs at
+         https://developer.android.com/training/package-visibility we declare
+         only the specific intents this app legitimately interacts with, and
+         deliberately do NOT request QUERY_ALL_PACKAGES (Play restricts it,
+         and our assistant only needs launchable apps plus the intent
+         targets below). The MAIN+LAUNCHER entry makes every launchable app
+         visible to the on-device app inventory; the scheme entries make the
+         VIEW/SEND/SENDTO targets used by the per-app skills resolvable. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="google.navigation" />
@@ -34,8 +48,29 @@
             <data android:scheme="https" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="market" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="mailto" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+            <data android:scheme="smsto" />
         </intent>
         <!-- Apps the open_app tool is allowed to find by package name. -->
         <package android:name="com.google.android.apps.maps" />

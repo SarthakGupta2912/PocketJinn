@@ -31,6 +31,15 @@ class NameMatcher {
 
   static const MethodChannel _channel = MethodChannel(androidToolsChannelName);
 
+  /// Converts any script to plain Latin letters, for other matchers (the
+  /// app inventory search) to reuse the same Hindi handling.
+  static Future<String> toLatinText(String text) => _toLatin(text);
+
+  /// Scores already-Latin spoken words against one already-Latin name,
+  /// reusing the contact rules (whole word, sound key, prefix, spelling).
+  static double scoreLatinText(String spoken, String latinName) =>
+      _scoreLatin(spoken, latinName);
+
   /// Returns every known name and taught alias, useful as recognition hints.
   Future<List<String>> allNames() async {
     final names = <String>[];
@@ -107,7 +116,7 @@ class NameMatcher {
   }
 
   /// Scores one Latin name or word against the spoken words.
-  double _scoreLatin(String spoken, String latinName) {
+  static double _scoreLatin(String spoken, String latinName) {
     if (spoken == latinName) return 1;
     final spokenWords = spoken.split(' ');
     if (spokenWords.contains(latinName)) return 0.95;
@@ -143,7 +152,7 @@ class NameMatcher {
   /// Android's ICU transliterator is used first because it handles every
   /// Indian script. If that plugin is missing (for example in a unit test),
   /// a small built-in Devanagari converter keeps Hindi names working.
-  Future<String> _toLatin(String text) async {
+  static Future<String> _toLatin(String text) async {
     try {
       final result = await _channel.invokeMethod<String>('transliterate', {
         'text': text,
@@ -158,7 +167,7 @@ class NameMatcher {
   }
 
   /// Lowercases and removes everything that is not a letter, digit or space.
-  String _cleanLatin(String text) {
+  static String _cleanLatin(String text) {
     return text
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
@@ -167,7 +176,7 @@ class NameMatcher {
   }
 
   /// Makes a simple sound key so common spelling choices still match.
-  String _soundKey(String text) {
+  static String _soundKey(String text) {
     var key = text.toLowerCase().replaceAll(RegExp(r'[^a-z]'), '');
     key = key
         .replaceAll('ph', 'f')
@@ -185,7 +194,7 @@ class NameMatcher {
   }
 
   /// Counts the smallest number of letter changes between two words.
-  int _editDistance(String first, String second) {
+  static int _editDistance(String first, String second) {
     var previous = List<int>.generate(second.length + 1, (index) => index);
     for (var row = 1; row <= first.length; row++) {
       final current = <int>[row];
