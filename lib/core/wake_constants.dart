@@ -134,11 +134,25 @@ const double wakeSilenceRms = 0.0008;
 
 /// Quiet speech is lifted toward this RMS before the keyword model sees it.
 /// The owner's captured voice peaks near 0.23 but its speech frames sit near
-/// 0.08. Lifting them to 0.10 keeps the keyword model in its trained range.
+/// 0.08 at arm's length and far less across a room. Lifting them to 0.10
+/// keeps the keyword model in its trained range.
 const double wakeTargetRms = 0.10;
 
-/// Most the live microphone is amplified, so noise is not blown up.
-const double wakeMaxGain = 3.0;
+/// Most the live microphone is amplified, so noise is not blown up. Six
+/// times reaches a normal voice heard from about a metre away; the earlier
+/// three-times cap left those attempts too quiet at every threshold.
+const double wakeMaxGain = 6.0;
+
+/// How fast the gain jumps towards what a block needs. Attack is fast so the
+/// first syllable of a short wake phrase is not left quiet, and release is
+/// slow so a pause between words does not drop the lift again.
+const double wakeGainAttack = 0.75;
+const double wakeGainRelease = 0.15;
+
+/// Shown under the sensitivity slider when a wake is missed.
+const String wakeSensitivityHint =
+    'If Jinn misses you, speak a little closer or raise the sensitivity. '
+    'Higher also means more false alarms from television or conversation.';
 
 /// Title of the debug-only wake word lab.
 const String wakeLabTitle = 'Wake Word Lab';

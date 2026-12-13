@@ -22,6 +22,33 @@ extension VoiceControllerHelpers on VoiceController {
     unawaited(_finishListening());
   }
 
+  /// Shows the live microphone level without rebuilding the screen for
+  /// every audio chunk: at most ten times a second, or when the ending
+  /// pause visibly advances. Real voice energy also cancels the no-speech
+  /// timer, so a long sentence is never cut off just because the live-word
+  /// preview is unavailable.
+  void _showLevel(double newLevel, double newSilenceProgress) {
+    level = newLevel.clamp(0.0, 1.0).toDouble();
+    silenceProgress = newSilenceProgress.clamp(0.0, 1.0).toDouble();
+    if (level > 0.15 && !_heardSpeech) {
+      _heardSpeech = true;
+      _noSpeechTimer?.cancel();
+      _noSpeechTimer = null;
+    }
+    final now = DateTime.now();
+    final last = _lastLevelNotifyAt;
+    final progressMoved =
+        (silenceProgress - _lastNotifiedSilenceProgress).abs() >= 0.1;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 100) &&
+        !progressMoved) {
+      return;
+    }
+    _lastLevelNotifyAt = now;
+    _lastNotifiedSilenceProgress = silenceProgress;
+    _notify();
+  }
+
   /// Shows live words without rebuilding for the same text twice.
   void _showPartialText(String text) {
     if (text.trim().isNotEmpty) {

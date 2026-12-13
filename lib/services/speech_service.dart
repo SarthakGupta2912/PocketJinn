@@ -5,6 +5,7 @@
 
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:math' show sqrt;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -16,6 +17,7 @@ import '../core/constants.dart';
 import '../core/preview_constants.dart';
 import 'preview_model_store.dart';
 import 'preview_worker.dart';
+import 'speech_endpoint_detector.dart';
 import 'voice_model_store.dart';
 
 part 'speech_sherpa_engine.dart';
@@ -45,9 +47,14 @@ abstract class SpeechEngine {
 
   /// Starts listening. The callback fires when the user stops talking.
   /// A partial-text callback may show live words when the engine supports it.
+  /// [onLevel] reports the smoothed microphone level and how much of the
+  /// ending pause has passed, for the on-screen meter and send ring.
+  /// [endpointSilence] is the quiet after speech that sends automatically.
   Future<void> startListening({
     required void Function() onSpeechEnd,
     void Function(String)? onPartialText,
+    void Function(double level, double silenceProgress)? onLevel,
+    Duration endpointSilence = voiceEndpointSilenceDefault,
   });
 
   /// Stops listening and returns the recognised words.
@@ -95,9 +102,13 @@ class SpeechService {
   Future<void> startListening({
     required void Function() onSpeechEnd,
     void Function(String)? onPartialText,
+    void Function(double level, double silenceProgress)? onLevel,
+    Duration endpointSilence = voiceEndpointSilenceDefault,
   }) => _engine.startListening(
     onSpeechEnd: onSpeechEnd,
     onPartialText: onPartialText,
+    onLevel: onLevel,
+    endpointSilence: endpointSilence,
   );
 
   /// Stops recording and returns the transcript.

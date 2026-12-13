@@ -171,7 +171,10 @@ class JinnOrbPainter extends CustomPainter {
         offset: Offset.zero,
       ),
       JinnOrbState.listening => (
-        radius: baseRadius * (1 + 0.09 * math.sin(angle * 2)),
+        // The level is the user's voice while listening, so the orb swells
+        // as they speak and settles as the ending pause builds.
+        radius:
+            baseRadius * (1 + 0.09 * math.sin(angle * 2) + 0.12 * safeLevel),
         offset: Offset.zero,
       ),
       JinnOrbState.thinking => (

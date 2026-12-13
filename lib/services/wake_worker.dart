@@ -51,7 +51,9 @@ class _WakeWorker {
               joiner: p.join(folder, wakeModelFileNames[2]),
             ),
             tokens: p.join(folder, wakeModelFileNames[3]),
-            numThreads: 1,
+            // Two threads keep decoding ahead of real time when the device
+            // throttles the background CPU with the screen off.
+            numThreads: 2,
             provider: 'cpu',
             debug: false,
             modelingUnit: 'bpe',

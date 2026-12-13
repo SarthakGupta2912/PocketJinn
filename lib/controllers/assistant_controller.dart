@@ -65,6 +65,9 @@ class AssistantController extends ChangeNotifier {
   final List<AssistantHistoryItem> history = [];
   bool _isDisposed = false;
 
+  /// Rotates multi-reply small talk (how-are-you lines, jokes) per answer.
+  int _conversationalVariant = 0;
+
   /// Loads the local model automatically when it is already installed.
   Future<void> restoreBrain() async {
     if (status != AssistantStatus.notReady) return;
@@ -105,8 +108,12 @@ class AssistantController extends ChangeNotifier {
     final trimmedCommand = command.trim();
     if (trimmedCommand.isEmpty || status != AssistantStatus.ready) return;
     if (confirmNames && !await _confirmContactGuesses(candidates)) return;
-    final localReply = conversationalReply(trimmedCommand);
+    final localReply = conversationalReply(
+      trimmedCommand,
+      variant: _conversationalVariant,
+    );
     if (localReply != null) {
+      _conversationalVariant++;
       _showReply(trimmedCommand, localReply);
       return;
     }

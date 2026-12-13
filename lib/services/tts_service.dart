@@ -721,6 +721,7 @@ class TtsService {
   /// Speaks one sentence, switching to Android TTS if the engine fails.
   Future<void> _speakOne(String sentence) async {
     final primary = _activeEngine;
+    final token = _token;
     var played = false;
     try {
       played = await primary.speak(
@@ -731,6 +732,9 @@ class TtsService {
     } on Object {
       played = false;
     }
+    // A stop while this sentence was playing also releases its call (as a
+    // failure); never fall through and speak it again with the fallback.
+    if (token != _token) return;
     if (played || primary == _engines[TtsVoice.android]) return;
 
     final fallback = _engines[TtsVoice.android]!;

@@ -44,6 +44,21 @@ class AndroidSpeechBridge(
             RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
         )
         intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        // Ask Android to end sooner after the user stops talking. Dart also
+        // watches the level itself and stops at the chosen pause, so these
+        // are a fast fallback for recognizers that honour them.
+        intent.putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+            1000L,
+        )
+        intent.putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+            700L,
+        )
+        intent.putExtra(
+            RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+            400L,
+        )
         if (languageCode.isNotBlank()) {
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageCode)
         }
@@ -161,9 +176,29 @@ class AndroidSpeechBridge(
         object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+
+            override fun onRmsChanged(rmsdB: Float) {
+                // Android reports -2 to 10 dB; Dart expects a 0 to 1 level
+                // for its fast endpoint detector.
+                val level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                channel.invokeMethod("onSpeechRms", mapOf("level" to level.toDouble()))
+            }
+
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onPartialResults(partialResults: Bundle?) {}
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val matches = partialResults?.getStringArrayList(
+                    SpeechRecognizer.RESULTS_RECOGNITION,
+                )
+                val text = matches?.firstOrNull().orEmpty()
+                if (text.isNotBlank()) {
+                    channel.invokeMethod(
+                        "onSpeechPartial",
+                        mapOf("text" to text),
+                    )
+                }
+            }
+
             override fun onEvent(eventType: Int, params: Bundle?) {}
 
             override fun onEndOfSpeech() {

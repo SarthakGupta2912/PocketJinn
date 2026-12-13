@@ -23,6 +23,17 @@ class SherpaSpeechEngine implements SpeechEngine {
   bool _speechAccepted = false;
   String _languageCode = '';
   void Function()? _onSpeechEnd;
+  void Function(double level, double silenceProgress)? _onLevel;
+
+  /// Fast pause endpoint fed by every microphone chunk, independent of the
+  /// VAD segment timing, so a finished command sends without waiting for a
+  /// VAD segment that quiet speech may never produce.
+  SpeechEndpointDetector? _endpoint;
+  Timer? _endpointWatchdog;
+  DateTime? _lastChunkAt;
+  int _totalSamples = 0;
+  int? _firstSpeechSample;
+  int? _lastSpeechSample;
 
   @override
   String get displayName => sherpaEngineName;
@@ -98,6 +109,8 @@ class SherpaSpeechEngine implements SpeechEngine {
   Future<void> startListening({
     required void Function() onSpeechEnd,
     void Function(String)? onPartialText,
+    void Function(double level, double silenceProgress)? onLevel,
+    Duration endpointSilence = voiceEndpointSilenceDefault,
   }) async {
     await initialize(languageCode: _languageCode);
     _recordedSamples.clear();
@@ -107,10 +120,31 @@ class SherpaSpeechEngine implements SpeechEngine {
     _lastSpeechAt = null;
     _speechEnded = false;
     _speechAccepted = false;
+    _totalSamples = 0;
+    _firstSpeechSample = null;
+    _lastSpeechSample = null;
+    _lastChunkAt = null;
+    _endpointWatchdog?.cancel();
+    _endpoint = SpeechEndpointDetector(
+      silenceDuration: endpointSilence,
+      speechThreshold: voiceEndpointSpeechRms,
+      continueThreshold: voiceEndpointSilenceRms,
+      noiseMultiplier: voiceEndpointNoiseMultiplier,
+      levelReference: voiceEndpointLevelReference,
+      minSpeechDuration: voiceEndpointMinSpeech,
+    );
     _onSpeechEnd = onSpeechEnd;
+    _onLevel = onLevel;
     _voiceDetector?.reset();
     if (onPartialText != null) {
-      await _preview.start(onPartialText: onPartialText);
+      // Live words are proof of speech: they reset the pause countdown too.
+      await _preview.start(
+        onPartialText: (text) {
+          if (text.trim().isNotEmpty) _endpoint?.noteTranscript();
+          onPartialText(text);
+          _reportLevel();
+        },
+      );
     }
     _recorder ??= AudioRecorder();
     final audio = await _recorder!.startStream(
@@ -118,13 +152,34 @@ class SherpaSpeechEngine implements SpeechEngine {
         encoder: AudioEncoder.pcm16bits,
         sampleRate: voiceSampleRate,
         numChannels: 1,
+        // Raw microphone levels, matching the wake-word capture: automatic
+        // gain would boost room hiss into the endpoint's speech range and
+        // make its thresholds meaningless from one device to the next.
+        autoGain: false,
+        echoCancel: false,
+        noiseSuppress: false,
+        androidConfig: AndroidRecordConfig(
+          audioSource: AndroidAudioSource.mic,
+          muteAudio: false,
+        ),
       ),
     );
-    _audioSubscription = audio.listen(_handleAudioChunk);
+    _audioSubscription = audio.listen(
+      _handleAudioChunk,
+      // A failed stream ends the command with whatever was captured, instead
+      // of leaving the microphone open until the maximum duration.
+      onError: (Object error, StackTrace _) {
+        if (kDebugMode) debugPrint('Mic stream error: $error');
+        _notifySpeechEndOnce();
+      },
+    );
+    _startEndpointWatchdog();
   }
 
   @override
   Future<String> stopAndTranscribe() async {
+    _endpointWatchdog?.cancel();
+    _endpointWatchdog = null;
     await _audioSubscription?.cancel();
     _audioSubscription = null;
     _preview.stop();
@@ -133,8 +188,11 @@ class SherpaSpeechEngine implements SpeechEngine {
     } on Object {
       // The recorder may already be stopped; nothing else to do here.
     }
-    if (!_hasRealSpeech()) return '';
-    return transcribeSamples(_recordedSamples);
+    final samples = _trimmedSamples();
+    if (!_hasRealSpeech(samples)) return '';
+    // Trimming the quiet around speech makes the final decode itself faster,
+    // on top of ending the recording as soon as the pause is detected.
+    return transcribeSamples(samples);
   }
 
   @override
@@ -153,6 +211,8 @@ class SherpaSpeechEngine implements SpeechEngine {
 
   @override
   Future<void> dispose() async {
+    _endpointWatchdog?.cancel();
+    _endpointWatchdog = null;
     await _audioSubscription?.cancel();
     _audioSubscription = null;
     await _preview.dispose();
@@ -166,14 +226,25 @@ class SherpaSpeechEngine implements SpeechEngine {
 
   /// Feeds one audio chunk to VAD and keeps the spoken parts.
   void _handleAudioChunk(Uint8List bytes) {
+    if (_speechEnded) return;
     final samples = Float32List(bytes.length ~/ 2);
     final data = ByteData.sublistView(bytes);
+    var sumSquares = 0.0;
     for (var i = 0; i < samples.length; i++) {
-      samples[i] = data.getInt16(i * 2, Endian.little) / 32768.0;
+      final value = data.getInt16(i * 2, Endian.little) / 32768.0;
+      samples[i] = value;
+      sumSquares += value * value;
     }
+    _lastChunkAt = DateTime.now();
     // Keep every chunk. VAD only decides when to stop; it must not decide
     // which audio is sent to the recognizer, or quiet speech is lost.
     _recordedSamples.addAll(samples);
+    if (_trackSpeechWindow(samples.length, sumSquares)) {
+      _reportLevel();
+      _notifySpeechEndOnce();
+      return;
+    }
+    _reportLevel();
     _voiceDetector?.acceptWaveform(samples);
     _feedPreviewWhenSpeaking(samples);
     while (_voiceDetector != null && !_voiceDetector!.isEmpty()) {
@@ -193,9 +264,84 @@ class SherpaSpeechEngine implements SpeechEngine {
     }
   }
 
+  /// Feeds one window to the fast endpoint and remembers where speech ran,
+  /// for trimming. Returns true when the ending pause is complete.
+  bool _trackSpeechWindow(int sampleCount, double sumSquares) {
+    final endpoint = _endpoint;
+    final window = Duration(
+      microseconds: (sampleCount * 1000000 / voiceSampleRate).round(),
+    );
+    final startSample = _totalSamples;
+    _totalSamples += sampleCount;
+    if (endpoint == null || sampleCount == 0) return false;
+    final rms = sqrt(sumSquares / sampleCount);
+    final ended = endpoint.feedLevel(rms, window);
+    if (endpoint.lastWindowWasSpeech) {
+      _firstSpeechSample ??= startSample;
+      _lastSpeechSample = _totalSamples;
+      if (endpoint.hasHeardSpeech) _speechAccepted = true;
+    }
+    return ended;
+  }
+
+  /// Sends the current meter level and pause progress to the interface.
+  void _reportLevel() {
+    final endpoint = _endpoint;
+    final onLevel = _onLevel;
+    if (endpoint == null || onLevel == null) return;
+    onLevel(endpoint.displayLevel, endpoint.silenceProgress);
+  }
+
+  /// While the stream is flowing the chunks drive the endpoint. If chunks
+  /// stall - a backgrounded app, a hiccuping device - this feeds the elapsed
+  /// time as silence, so a finished command still sends promptly.
+  void _startEndpointWatchdog() {
+    _endpointWatchdog?.cancel();
+    _endpointWatchdog = Timer.periodic(voiceEndpointWatchdogInterval, (_) {
+      if (_speechEnded) return;
+      final lastChunkAt = _lastChunkAt;
+      if (lastChunkAt == null) return;
+      final now = DateTime.now();
+      if (now.difference(lastChunkAt) < voiceEndpointWatchdogInterval * 2) {
+        return;
+      }
+      final elapsed = now.difference(lastChunkAt);
+      if (_endpoint?.advanceSilence(elapsed) ?? false) {
+        _notifySpeechEndOnce();
+        return;
+      }
+      _reportLevel();
+      _lastChunkAt = now;
+    });
+  }
+
+  /// The recording with the quiet before and after speech cut away, keeping
+  /// a short pre-roll and tail so no word edge is lost.
+  List<double> _trimmedSamples() {
+    final all = _recordedSamples;
+    final first = _firstSpeechSample;
+    final last = _lastSpeechSample;
+    if (all.isEmpty || first == null || last == null) return all;
+    final preRoll = (voiceTrimPreRoll.inMilliseconds * voiceSampleRate / 1000)
+        .round();
+    final tail = (voiceTrimTail.inMilliseconds * voiceSampleRate / 1000)
+        .round();
+    var start = first - preRoll;
+    if (start < 0) start = 0;
+    var end = last + tail;
+    if (end > all.length) end = all.length;
+    if (start >= end || end - start >= all.length) return all;
+    if (kDebugMode) {
+      debugPrint(
+        'Trimmed ${(all.length - (end - start)) / voiceSampleRate} s of silence',
+      );
+    }
+    return all.sublist(start, end);
+  }
+
   /// True when VAD heard real speech, or a manual stop captured a loud sound.
-  bool _hasRealSpeech() {
-    final peak = _peakOf(_recordedSamples);
+  bool _hasRealSpeech(Iterable<double> samples) {
+    final peak = _peakOf(samples);
     if (kDebugMode) {
       debugPrint('Recording peak: ${peak.toStringAsFixed(3)}');
     }
@@ -237,8 +383,12 @@ class SherpaSpeechEngine implements SpeechEngine {
     if (detector == null) return;
     final now = DateTime.now();
     final chunkLevel = _meanSquare(samples);
+    // The energy endpoint and the VAD vote together: either one hearing
+    // speech starts the live preview, so quiet voices still show live words.
+    final endpointHears = _endpoint?.lastWindowWasSpeech ?? false;
     final speaking =
-        detector.isDetected() && chunkLevel >= previewChunkMinMeanSquare;
+        (detector.isDetected() || endpointHears) &&
+        chunkLevel >= previewChunkMinMeanSquare;
     if (speaking) _lastSpeechAt = now;
     final lastSpeechAt = _lastSpeechAt;
     final isRecent =

@@ -260,3 +260,82 @@ The current application id is `com.Sarthak.pocket_jinn`.
   the device; it is not installed on the test tablet.
 - History is in memory only, so a cold start has an empty list.
 - Testing needs the tablet connected over wireless debugging.
+
+## Fast pause-to-send microphone (from the nlp_test reference)
+
+- Voice commands now send as soon as the user pauses after speaking, instead
+  of waiting for a VAD segment or Android's own endpoint. A pure-Dart
+  endpoint detector (`lib/services/speech_endpoint_detector.dart`) is fed by
+  the live PCM level (Sherpa) or the recognizer RMS and partial results
+  (Android engine); speech energy and live words both reset the pause, and
+  the countdown only arms after real speech, so clicks and room noise cannot
+  send a command. The pause is 1 s by default and selectable in Settings
+  (Fast 0.7 s, Balanced 1 s, Relaxed 1.6 s), persisted on the device.
+- The Sherpa recording is trimmed to the detected speech (350 ms pre-roll,
+  200 ms tail) before the final Qwen3 decode, so both the wait and the decode
+  shrink. Capture now uses the raw microphone (no automatic gain), matching
+  the wake-word path, which keeps the endpoint thresholds stable.
+- While listening, the home screen shows a live level bar, the orb follows
+  the user's voice, and a ring around the microphone button fills as the
+  ending pause builds. A stalled stream feeds elapsed time as silence, so a
+  backgrounded command still sends.
+- Starting any command raises the microphone foreground service before the
+  recorder opens, even with the wake word off, and releases it only after
+  the transcript and reply finish. This keeps background recording and
+  processing legal and awake; the swipe-away watchdog no longer stops a
+  command-only service.
+- Verified with `flutter analyze`, the full `flutter test` suite (109 tests,
+  including new endpoint-detector tests), and a debug APK build. Live voice
+  and background checks on the tablet are still pending.
+
+## More reliable wake word and friendly small talk
+
+- The wake microphone gain now attacks fast (75% of the needed lift on the
+  first block that needs it, so "hey" is not left quiet while gain ramps),
+  releases slowly, and can lift quiet voices up to 6x with soft limiting
+  instead of hard clipping. Earlier device rounds showed 1 m attempts failed
+  at every threshold, so level — not threshold — was the bottleneck. The
+  keyword worker also uses 2 threads to stay ahead of real time when the
+  background CPU is throttled, and a failed mic stream now restarts itself
+  instead of leaving the detector silently deaf.
+- Medium sensitivity is a little more eager (score 3.5, threshold 0.20; High
+  5.0/0.10). New keyword pronunciations cover "hey gen"/"hay jinn" (and the
+  gen forms for the other wake names), plus a bare "Jinn" line at a
+  deliberately lower score and stricter threshold for when only the name
+  arrives clearly. Every variant token is checked against the model
+  vocabulary in `test/wake_model_test.dart`.
+- Small talk is answered locally and spoken, without the 270M model:
+  "how are you" variants (English and Hinglish) rotate through friendly
+  replies that ask back, "I am fine" keeps the chat going, and joke requests
+  rotate through eight short clean jokes. Goodnight, goodbye, thanks,
+  identity, age, maker, favourites, "are you human", sing and meaning-of-
+  life questions also answer locally. All patterns are anchored to the whole
+  command, so real commands still reach their tools.
+- Verified with `flutter analyze`, the full `flutter test` suite, and a
+  debug APK build. Live wake rounds (near, 1 m, noisy room, false alarms)
+  are still pending on the tablet.
+
+## Open conversation until goodbye
+
+- Saying the wake word now opens a conversation instead of a one-shot
+  command: Jinn listens, answers out loud, and starts listening again as
+  soon as the reply finishes playing, turn after turn, like a phone call.
+  No wake word is needed between turns. Manual microphone taps stay
+  one-shot, and tapping the orb or microphone ends a conversation at once.
+- Saying "bye", "goodbye", "see you", "good night", "stop listening",
+  "that's all", "never mind" and similar closers ends the session after
+  Jinn's goodbye reply; wake-word listening then resumes. Longer commands
+  containing those words do not close anything, and the brain-not-ready
+  case also closes the session instead of looping uselessly.
+- Silence inside a conversation reopens the listen; the second silent
+  turn says "Are you still there?" and the third closes the session with
+  a spoken goodbye. A ten-minute cap closes a forgotten session the same
+  way. The wake microphone stays paused for the whole session.
+- To make turn-taking exact, the native TTS bridge now holds each speak
+  call until the utterance (or WAV) actually finishes playing instead of
+  returning when the sound starts, and releases held calls as failures on
+  stop. Dart's sentence pump can no longer chop sentences with
+  QUEUE_FLUSH or fall through to the fallback voice after a stop.
+- Verified with `flutter analyze`, the full `flutter test` suite
+  (including stop-phrase tests), and a debug APK build. Live conversation
+  rounds on the tablet are still pending.

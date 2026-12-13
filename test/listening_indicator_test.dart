@@ -27,10 +27,14 @@ void main() {
     await controller.setCommandListening(true);
     await controller.setCommandListening(false);
 
-    expect(calls, hasLength(2));
-    expect(calls.first.method, 'setCommandListening');
-    expect(calls.first.arguments, {'listening': true});
-    expect(calls.last.method, 'setCommandListening');
-    expect(calls.last.arguments, {'listening': false});
+    // Starting a command first makes sure the background microphone service
+    // is running, then updates its notification for both edges.
+    final updates = calls
+        .where((call) => call.method == 'setCommandListening')
+        .toList();
+    expect(calls.first.method, 'startService');
+    expect(updates, hasLength(2));
+    expect(updates.first.arguments, {'listening': true});
+    expect(updates.last.arguments, {'listening': false});
   });
 }

@@ -79,6 +79,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: AppSpacing.large),
                 _buildLanguageCard(),
                 const SizedBox(height: AppSpacing.large),
+                _buildEndpointCard(),
+                const SizedBox(height: AppSpacing.large),
                 _buildVoiceCard(),
                 const SizedBox(height: AppSpacing.large),
                 _buildTeachingCard(),
@@ -141,6 +143,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: AppSpacing.small),
           const AppText(
             settingsLanguageNote,
+            role: AppTextRole.caption,
+            useMutedColor: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shows the automatic-send pause choice.
+  Widget _buildEndpointCard() {
+    final selected =
+        voiceEndpointSilenceOptions.contains(
+          widget.voiceController.endpointSilence,
+        )
+        ? widget.voiceController.endpointSilence
+        : voiceEndpointSilenceDefault;
+    final index = voiceEndpointSilenceOptions.indexOf(selected);
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionTitle(title: settingsEndpointLabel),
+          const SizedBox(height: AppSpacing.medium),
+          AppDropdown<String>(
+            label: settingsEndpointLabel,
+            value: voiceEndpointSilenceLabels[index],
+            items: voiceEndpointSilenceLabels,
+            onChanged: (label) {
+              final chosenIndex = voiceEndpointSilenceLabels.indexOf(label);
+              if (chosenIndex < 0) return;
+              unawaited(
+                widget.voiceController.selectEndpointSilence(
+                  voiceEndpointSilenceOptions[chosenIndex],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.small),
+          const AppText(
+            settingsEndpointNote,
             role: AppTextRole.caption,
             useMutedColor: true,
           ),

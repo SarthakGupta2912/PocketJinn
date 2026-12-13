@@ -158,6 +158,152 @@ void main() {
     });
   });
 
+  group('friendly small talk', () {
+    test('"how are you" answers warmly and asks back', () {
+      for (final question in [
+        'how are you',
+        'How are you doing today?',
+        "how's it going",
+        'how is it going',
+        'whats up',
+        "what's up",
+        'tum kaise ho',
+        'aap kaise ho',
+        'hey jinn, how are you',
+        'how are you jinn',
+      ]) {
+        expect(
+          conversationalReply(question),
+          isIn(jinnHowAreYouReplies),
+          reason: question,
+        );
+      }
+    });
+
+    test('how-are-you replies rotate instead of repeating', () {
+      final first = conversationalReply('how are you', variant: 0);
+      final second = conversationalReply('how are you', variant: 1);
+      final wrapped = conversationalReply(
+        'how are you',
+        variant: jinnHowAreYouReplies.length,
+      );
+      expect(second, isNot(first));
+      expect(wrapped, first);
+    });
+
+    test('answering "I am fine" keeps the chat going', () {
+      expect(conversationalReply('I am fine'), jinnUserFineReply);
+      expect(conversationalReply("i'm good, thanks"), jinnUserFineReply);
+    });
+
+    test('joke requests tell jokes and rotate', () {
+      for (final ask in [
+        'tell me a joke',
+        'Tell me a joke.',
+        'ek joke sunao',
+        'any joke',
+        'make me laugh',
+      ]) {
+        expect(conversationalReply(ask), isIn(jinnJokes), reason: ask);
+      }
+      final first = conversationalReply('another joke', variant: 0);
+      final second = conversationalReply('another joke', variant: 1);
+      expect(second, isNot(first));
+    });
+
+    test('every joke is a short spoken sentence', () {
+      for (final joke in jinnJokes) {
+        expect(joke.trim(), isNotEmpty);
+        expect(joke.length, lessThan(120), reason: joke);
+      }
+    });
+
+    test('goodnight, goodbye and playful questions answer locally', () {
+      expect(conversationalReply('good night'), jinnGoodNightReply);
+      expect(conversationalReply('bye jinn'), jinnGoodbyeReply);
+      expect(conversationalReply('i love you'), jinnLoveReply);
+      expect(conversationalReply('will you marry me'), jinnMarryReply);
+      expect(conversationalReply('how old are you'), jinnAgeReply);
+      expect(conversationalReply('who made you'), jinnMakerReply);
+      expect(
+        conversationalReply('what is your favourite colour'),
+        jinnFavouriteColourReply,
+      );
+      expect(
+        conversationalReply('what is your favorite food'),
+        jinnFavouriteFoodReply,
+      );
+      expect(conversationalReply('are you human'), jinnHumanReply);
+      expect(conversationalReply('sing a song'), jinnSingReply);
+      expect(
+        conversationalReply('what is the meaning of life'),
+        jinnMeaningOfLifeReply,
+      );
+    });
+
+    test('real commands are not swallowed by small talk', () {
+      expect(conversationalReply('how are you going to open maps'), isNull);
+      expect(conversationalReply('what time is it'), isNull);
+      expect(conversationalReply('set an alarm for 7'), isNull);
+      expect(conversationalReply('good morning, what is the time'), isNull);
+    });
+
+    test('the model prompt asks for warm brief chat', () {
+      expect(jinnSystemPrompt, contains('Chat warmly'));
+    });
+
+    test('goodbye and stop words end an open conversation', () {
+      for (final stop in [
+        'bye',
+        'goodbye',
+        'good bye',
+        'bye bye',
+        'bye jinn',
+        'jinn bye',
+        'thanks bye',
+        'thanks, bye jinn',
+        'okay bye',
+        'see you',
+        'see you later',
+        'good night',
+        'stop',
+        'stop listening',
+        "that's all",
+        'thats all',
+        'that is it',
+        'never mind',
+        'nevermind',
+        'end the conversation',
+        'quit',
+      ]) {
+        expect(isStopConversationCommand(stop), isTrue, reason: stop);
+      }
+    });
+
+    test('longer commands containing stop words do not end anything', () {
+      for (final keepGoing in [
+        'bye, what time is it',
+        'stop the alarm',
+        'stopwatch open karo',
+        'sometimes I wonder',
+        'good morning',
+        'set an alarm for bye o clock',
+        '',
+      ]) {
+        expect(
+          isStopConversationCommand(keepGoing),
+          isFalse,
+          reason: keepGoing,
+        );
+      }
+    });
+
+    test('"thanks bye" also gets the goodbye reply locally', () {
+      expect(conversationalReply('thanks bye'), jinnGoodbyeReply);
+      expect(conversationalReply('thanks, goodbye jinn'), jinnGoodbyeReply);
+    });
+  });
+
   group('voice test lines', () {
     test('has ten sample sentences', () {
       expect(voiceTestSentences.length, 10);

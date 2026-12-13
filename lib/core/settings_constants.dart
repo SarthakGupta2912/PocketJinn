@@ -33,6 +33,14 @@ const String settingsCheckButton = 'Check availability';
 const String settingsAndroidUnavailable =
     'Android offline speech data is not installed on this device.';
 
+/// Label for the automatic pause choice.
+const String settingsEndpointLabel = 'Pause before sending';
+
+/// Explanation shown under the automatic pause choice.
+const String settingsEndpointNote =
+    'After you finish speaking, Pocket Jinn waits this long of quiet, then '
+    'sends your command. Live words and your voice reset the wait.';
+
 /// Title of the always-on help card.
 const String settingsAlwaysOnTitle = 'Keep listening';
 

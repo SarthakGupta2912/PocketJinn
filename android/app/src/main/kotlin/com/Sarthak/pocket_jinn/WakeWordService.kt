@@ -349,15 +349,32 @@ class WakeWordService : Service() {
     }
 
     /// Checks shortly after a swipe-away that the detector is still alive.
+    /// A service started only for a voice command sends no wake heartbeat,
+    /// so while that command is listening (or finishing in the background)
+    /// the service must stay up until Dart releases it.
     override fun onTaskRemoved(rootIntent: Intent?) {
-        handler.postDelayed({
-            if (!isRunning) return@postDelayed
-            val age = System.currentTimeMillis() - lastHeartbeatMillis
-            if (age > HEARTBEAT_GRACE_MS) {
-                showResumeNotification(this)
-                stopSelf()
+        val service = this
+        val check = object : Runnable {
+            override fun run() {
+                if (!isRunning) return
+                if (isCommandListening) {
+                    // Dart releases the service when the command finishes;
+                    // keep checking in case it never gets the chance.
+                    service.handler.postDelayed(this, HEARTBEAT_GRACE_MS)
+                    return
+                }
+                // A service started only for a command (wake word off) sends
+                // no wake heartbeat and is owned by Dart, so the heartbeat
+                // age must never stop it during background processing.
+                if (!wantsEnabled(service)) return
+                val age = System.currentTimeMillis() - lastHeartbeatMillis
+                if (age > HEARTBEAT_GRACE_MS) {
+                    showResumeNotification(service)
+                    service.stopSelf()
+                }
             }
-        }, HEARTBEAT_GRACE_MS)
+        }
+        handler.postDelayed(check, HEARTBEAT_GRACE_MS)
         super.onTaskRemoved(rootIntent)
     }
 

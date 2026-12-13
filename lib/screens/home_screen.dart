@@ -92,6 +92,8 @@ class _HomeScreenState extends State<HomeScreen> {
       beforeListening: _wakeController.pause,
       afterListening: _wakeController.resume,
       onListeningChanged: _wakeController.setCommandListening,
+      waitForSpokenReply: _waitForReplySpeech,
+      speakPrompt: (prompt) => _ttsService.speak(prompt),
     );
     _debugService = DebugCommandService(
       onAudioFile: _voiceController.runDebugAudioFile,
@@ -181,7 +183,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                 : _controller.status == AssistantStatus.thinking
                                 ? JinnOrbState.thinking
                                 : JinnOrbState.idle,
-                            level: _ttsService.currentLevel,
+                            // While listening the orb breathes with the
+                            // user's own voice level; while speaking it
+                            // follows the reply voice instead.
+                            level: _voiceController.isListening
+                                ? _voiceController.level
+                                : _ttsService.currentLevel,
                           ),
                         ),
                       ),
@@ -210,6 +217,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   progress: _voiceController.isDownloading
                       ? _voiceController.downloadPercent / 100
                       : null,
+                  level: _voiceController.level,
+                  silenceProgress: _voiceController.silenceProgress,
                 ),
                 const SizedBox(height: AppSpacing.large),
                 const HowItWorksCard(),
@@ -235,11 +244,32 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Stops microphone capture when the microphone is currently listening.
+  /// Stops speech, any open conversation, and microphone capture.
   Future<void> _stopVoice() async {
+    _voiceController.stopConversation();
     await _ttsService.stop();
     if (_voiceController.isListening) {
       await _voiceController.toggleMicrophone();
+    }
+  }
+
+  /// Waits until the reply that was just requested has finished speaking,
+  /// so a conversation can reopen the microphone without hearing Jinn
+  /// talk to itself. Bounded, so a stuck voice engine cannot hang a turn.
+  Future<void> _waitForReplySpeech() async {
+    final started = DateTime.now();
+    // The reply is requested just before this wait starts; give it a
+    // moment to register as speaking before watching for the end.
+    while (!_ttsService.isSpeaking &&
+        DateTime.now().difference(started) <
+            const Duration(milliseconds: 1200)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    final speakingStarted = DateTime.now();
+    while (_ttsService.isSpeaking &&
+        DateTime.now().difference(speakingStarted) <
+            const Duration(minutes: 2)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
     }
   }
 

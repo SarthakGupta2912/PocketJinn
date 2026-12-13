@@ -85,6 +85,10 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
   bool _isDisposed = false;
   bool _isInboxReady = false;
   bool _hasWorkerFailed = false;
+
+  /// True when the foreground service was started only so a voice command
+  /// can keep recording in the background, with the wake word off.
+  bool _commandServiceStarted = false;
   int _micToken = 0;
   int _chunkCount = 0;
 
@@ -292,8 +296,16 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Starts the microphone again after the normal voice command ends.
+  /// With the wake word off, this is also where a service started only for
+  /// that command is released - after the transcript and reply are done, so
+  /// background processing is never frozen by stopping it too early.
   Future<void> resume() async {
-    if (!_isEnabled || !_isPaused || _isDisposed) return;
+    if (_isDisposed) return;
+    if (!_isEnabled) {
+      await _releaseCommandService();
+      return;
+    }
+    if (!_isPaused) return;
     _isPaused = false;
     _resumeTimer?.cancel();
     _resumeTimer = null;
@@ -317,14 +329,45 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Updates the background notification so the user can see that a command
-  /// is recording right now, even with the app hidden.
+  /// is recording right now, even with the app hidden. Starting a command
+  /// also makes sure the microphone foreground service is running: Android
+  /// only allows background microphone access, and only lets the process
+  /// keep working while hidden, while that service is up - even when the
+  /// wake word itself is switched off.
   Future<void> setCommandListening(bool listening) async {
+    if (listening) await ensureMicrophoneService();
     try {
       await _channel.invokeMethod<void>('setCommandListening', {
         'listening': listening,
       });
     } on Object {
       // The native side may not be ready during a unit test.
+    }
+  }
+
+  /// Starts the microphone foreground service if the wake detector has not
+  /// already. Best effort: a failure leaves foreground recording working,
+  /// only background recording loses its protection.
+  Future<void> ensureMicrophoneService() async {
+    if (_isDisposed || _commandServiceStarted || _isRunning) return;
+    try {
+      await _channel.invokeMethod<void>('startService');
+      _commandServiceStarted = true;
+    } on Object {
+      // The service may be refused (for example without permission); the
+      // command continues in the foreground regardless.
+    }
+  }
+
+  /// Stops a service that was started only for a voice command.
+  Future<void> _releaseCommandService() async {
+    if (!_commandServiceStarted) return;
+    _commandServiceStarted = false;
+    if (_isRunning) return;
+    try {
+      await _channel.invokeMethod<void>('stopService');
+    } on Object {
+      // The service may already be stopped.
     }
   }
 
@@ -437,6 +480,7 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     }
     _isRunning = false;
     _hasWorkerFailed = false;
+    _commandServiceStarted = false;
   }
 
   /// Starts the background worker and waits for its model to load.
@@ -482,6 +526,12 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _startMicrophone() async {
     if (_isPaused || _isDisposed) return;
     await _stopMicrophone();
+    // Fresh gain and silence tracking for this session: a stale lift from a
+    // previous session would distort the first blocks, and a stale silence
+    // start would falsely warn that the microphone is blocked.
+    _gain = 1;
+    _silenceStarted = null;
+    _micBlocked = false;
     final token = ++_micToken;
     final recorder = _recorder ??= AudioRecorder();
     final audio = await recorder.startStream(
@@ -506,7 +556,27 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
       }
       return;
     }
-    _audioSubscription = audio.listen(_handleAudioChunk);
+    _audioSubscription = audio.listen(
+      _handleAudioChunk,
+      // A failed stream must not leave the detector silently deaf while the
+      // card still says it is listening: restart the microphone once.
+      onError: (Object error, StackTrace _) {
+        if (kDebugMode) debugPrint('Wake mic stream error: $error');
+        unawaited(_restartMicrophone());
+      },
+    );
+  }
+
+  /// Restarts a failed microphone stream when detection should be running.
+  Future<void> _restartMicrophone() async {
+    if (_isDisposed || _isPaused || !_isRunning || !_isEnabled) return;
+    await _stopMicrophone();
+    if (_isDisposed || _isPaused || !_isRunning || !_isEnabled) return;
+    try {
+      await _startMicrophone();
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('Wake mic restart failed: $error');
+    }
   }
 
   /// Stops the microphone without touching the loaded worker.
@@ -553,7 +623,12 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     _updateGain(rms);
     if (_gain != 1) {
       for (var index = 0; index < count; index++) {
-        samples[index] = (samples[index] * _gain).clamp(-1.0, 1.0);
+        final amplified = samples[index] * _gain;
+        // Soft limiting: past ±1 the wave bends over smoothly instead of
+        // clipping flat, which the keyword model hears as harsh distortion.
+        samples[index] = amplified.abs() > 1
+            ? amplified.sign * (1 - 1 / (1 + amplified.abs()))
+            : amplified;
       }
     }
     _trackSilence(rms);
@@ -571,17 +646,24 @@ class WakeWordController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Lifts quiet speech a little, but never amplifies silence or clips speech.
+  /// Lifts quiet speech toward the model's range, but never amplifies
+  /// silence. Attack is fast (most of the needed lift lands on the very
+  /// block that needs it, so "hey" is not sacrificed while gain ramps) and
+  /// release is slow, so a breath between words keeps the lift; in silence
+  /// the gain eases back to unity instead of snapping down.
   void _updateGain(double rms) {
     if (rms < wakeSilenceRms) {
-      _gain = 1;
+      _gain += (1 - _gain) * wakeGainRelease;
+      if (_gain < 1.01) _gain = 1;
       return;
     }
     final target = wakeTargetRms / rms;
     final wanted = target.clamp(1.0, wakeMaxGain);
-    // Adapt faster than before: a short "hey jinn" is under a second, so a
-    // slow gain ramp left the first syllable too quiet for the keyword model.
-    _gain = _gain * 0.7 + wanted * 0.3;
+    if (wanted > _gain) {
+      _gain = _gain * (1 - wakeGainAttack) + wanted * wakeGainAttack;
+    } else {
+      _gain = _gain * (1 - wakeGainRelease) + wanted * wakeGainRelease;
+    }
   }
 
   /// Warns after a long run of near-silence, which can mean a mic conflict.

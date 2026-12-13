@@ -19,6 +19,8 @@ class MicrophoneSection extends StatelessWidget {
     this.isListening = false,
     this.isBusy = false,
     this.progress,
+    this.level = 0,
+    this.silenceProgress = 0,
   });
 
   /// What happens when the microphone is tapped.
@@ -38,6 +40,12 @@ class MicrophoneSection extends StatelessWidget {
 
   /// Download progress from 0 to 1, or null when there is nothing to show.
   final double? progress;
+
+  /// Live microphone level, 0 to 1, shown as a slim bar while listening.
+  final double level;
+
+  /// How much of the automatic-send pause has passed, 0 to 1.
+  final double silenceProgress;
 
   /// Builds the centered microphone area.
   @override
@@ -71,6 +79,28 @@ class MicrophoneSection extends StatelessWidget {
             textAlign: TextAlign.center,
           ),
         ],
+        if (isListening) ...[
+          const SizedBox(height: AppSpacing.medium),
+          Semantics(
+            label: voiceLevelSemanticsLabel,
+            value: '${(level.clamp(0.0, 1.0) * 100).round()}%',
+            child: SizedBox(
+              width: AppSizes.voiceProgressWidth,
+              child: LinearProgressIndicator(
+                value: level.clamp(0.0, 1.0).toDouble(),
+              ),
+            ),
+          ),
+          if (silenceProgress > 0.02) ...[
+            const SizedBox(height: AppSpacing.extraSmall),
+            const AppText(
+              voiceSendingSoonMessage,
+              role: AppTextRole.caption,
+              textAlign: TextAlign.center,
+              useMutedColor: true,
+            ),
+          ],
+        ],
         const SizedBox(height: AppSpacing.large),
         MicrophoneButton(
           onPressed: isBusy ? _doNothing : onPressed,
@@ -78,6 +108,7 @@ class MicrophoneSection extends StatelessWidget {
           semanticLabel: isListening
               ? voiceStopButtonLabel
               : microphoneButtonLabel,
+          silenceProgress: silenceProgress,
         ),
       ],
     );
