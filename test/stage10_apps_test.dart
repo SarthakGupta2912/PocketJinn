@@ -173,7 +173,7 @@ class FakeAppInventory extends AppInventoryService {
   }
 
   @override
-  Future<String> openApp(InstalledApp app) async {
+  Future<String> openApp(InstalledApp app, {bool freshStart = false}) async {
     openedPackage = app.packageName;
     return 'Opening ${app.label}.';
   }

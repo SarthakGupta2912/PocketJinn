@@ -440,3 +440,17 @@ The current application id is `com.Sarthak.pocket_jinn`.
   teach mode, live recipe replay and STOP timing are unit-tested with
   fake screens but NOT VERIFIED live (tablet locked throughout) — see
   TEST_REPORT_STAGE_11.md for the full table and the owner's try list.
+- Teach/replay robustness fix (owner report: teach recorded steps but
+  replay-verification failed): native teach locators are now enriched
+  from ancestors/descendants with the parent-child index path (clicked
+  containers often carry no text/id themselves); scrolls during teaching
+  are recorded and replay scrolls to find below-fold targets; keystroke
+  bursts merge into one type step and duplicate taps dedupe; the
+  expected final screen is captured from the real final observation
+  instead of guessed tap labels, and replay verification needs only one
+  expected text to remain; replay starts the app fresh (clear task) from
+  its home screen; screen-change waiting polls at 120 ms (1.5 s cap)
+  instead of 300 ms/3 s; risky-step confirmations time out after 30 s so
+  a locked screen can never wedge the loop. Unit-tested with fake
+  screens (merge/dedupe/scroll-recovery); live teach→replay still needs
+  one unlocked session with the owner.

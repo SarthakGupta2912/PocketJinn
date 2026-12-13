@@ -128,6 +128,19 @@ class JinnAccessibilityService : AccessibilityService() {
                         ),
                     )
                 }
+
+                AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                    // Scrolls are part of the flow in long lists (Settings):
+                    // without recording them, replay cannot reach items
+                    // that were below the fold while teaching.
+                    teachEvents.add(
+                        mapOf(
+                            "action" to "scroll",
+                            "direction" to "down",
+                            "packageName" to packageName,
+                        ),
+                    )
+                }
             }
         } catch (error: Exception) {
             // Recording must never crash the system service.
@@ -138,6 +151,13 @@ class JinnAccessibilityService : AccessibilityService() {
 
     /// Builds one teach step from a live node (locator, never coordinates
     /// alone — centre bounds are stored only as a last-resort fallback).
+    ///
+    /// Clicked nodes are often bare containers: the visible label lives
+    /// on a child text node, or the meaningful id/text is on a clickable
+    /// ancestor. So the locator is enriched from ancestors first, then
+    /// from descendants, and gains the parent-child index path — that is
+    /// what makes replay find the same row again instead of failing on
+    /// an anonymous container.
     private fun locatorStep(
         action: String,
         node: AccessibilityNodeInfo,
@@ -145,17 +165,112 @@ class JinnAccessibilityService : AccessibilityService() {
     ): Map<String, Any?> {
         val bounds = Rect()
         node.getBoundsInScreen(bounds)
-        return mapOf(
-            "action" to action,
-            "packageName" to packageName,
-            "viewId" to (node.viewIdResourceName ?: ""),
-            "text" to short(node.text?.toString() ?: ""),
-            "description" to short(node.contentDescription?.toString() ?: ""),
-            "className" to shortClass(node.className?.toString() ?: ""),
-            "isPassword" to node.isPassword,
-            "centerX" to bounds.centerX(),
-            "centerY" to bounds.centerY(),
-        )
+        val obtained = ArrayList<AccessibilityNodeInfo>()
+        var effective: AccessibilityNodeInfo = node
+        var text = node.text?.toString().orEmpty()
+        var description = node.contentDescription?.toString().orEmpty()
+        var viewId = node.viewIdResourceName ?: ""
+        try {
+            var ancestor = node.parent
+            var depth = 0
+            while (ancestor != null && depth < 5) {
+                obtained.add(ancestor)
+                if (text.isBlank()) text = ancestor.text?.toString().orEmpty()
+                if (description.isBlank()) {
+                    description = ancestor.contentDescription?.toString().orEmpty()
+                }
+                if (viewId.isBlank()) viewId = ancestor.viewIdResourceName ?: ""
+                if (text.isNotBlank() || description.isNotBlank()) {
+                    effective = ancestor
+                    break
+                }
+                depth++
+                ancestor = ancestor.parent
+            }
+            if (text.isBlank() && description.isBlank()) {
+                val found = findLabelInDescendants(node, depthLeft = 3, obtained)
+                if (found != null) {
+                    text = found.first
+                    description = found.second
+                }
+            }
+            val path = parentPathOf(node, obtained)
+            return mapOf(
+                "action" to action,
+                "packageName" to packageName,
+                "viewId" to viewId,
+                "text" to short(text),
+                "description" to short(description),
+                "className" to shortClass(effective.className?.toString() ?: ""),
+                "isPassword" to node.isPassword,
+                "parentPath" to path,
+                "centerX" to bounds.centerX(),
+                "centerY" to bounds.centerY(),
+            )
+        } finally {
+            for (copy in obtained) {
+                try {
+                    copy.recycle()
+                } catch (error: Exception) {
+                    // Already recycled; harmless.
+                }
+            }
+        }
+    }
+
+    /// First text/description found below [node], BFS to [depthLeft] levels.
+    private fun findLabelInDescendants(
+        node: AccessibilityNodeInfo,
+        depthLeft: Int,
+        obtained: MutableList<AccessibilityNodeInfo>,
+    ): Pair<String, String>? {
+        if (depthLeft <= 0) return null
+        for (index in 0 until node.childCount) {
+            val child = node.getChild(index) ?: continue
+            obtained.add(child)
+            val text = child.text?.toString().orEmpty()
+            val description = child.contentDescription?.toString().orEmpty()
+            if (text.isNotBlank() || description.isNotBlank()) {
+                return text to description
+            }
+            val deeper = findLabelInDescendants(child, depthLeft - 1, obtained)
+            if (deeper != null) return deeper
+        }
+        return null
+    }
+
+    /// Child-index path from the window root down to [node].
+    private fun parentPathOf(
+        node: AccessibilityNodeInfo,
+        obtained: MutableList<AccessibilityNodeInfo>,
+    ): List<Int> {
+        val reversed = ArrayList<Int>()
+        var child: AccessibilityNodeInfo = node
+        var guard = 0
+        while (guard < 12) {
+            guard++
+            val parent = child.parent ?: break
+            obtained.add(parent)
+            var foundIndex = -1
+            val childBounds = Rect()
+            child.getBoundsInScreen(childBounds)
+            for (index in 0 until parent.childCount) {
+                val candidate = parent.getChild(index) ?: continue
+                obtained.add(candidate)
+                val candidateBounds = Rect()
+                candidate.getBoundsInScreen(candidateBounds)
+                val sameClass = (candidate.className?.toString() ?: "") ==
+                    (child.className?.toString() ?: "")
+                if (sameClass && candidateBounds == childBounds) {
+                    foundIndex = index
+                    break
+                }
+            }
+            if (foundIndex < 0) break
+            reversed.add(foundIndex)
+            child = parent
+        }
+        return reversed.reversed()
     }
 
     // ---- Observation ----------------------------------------------------
@@ -186,7 +301,7 @@ class JinnAccessibilityService : AccessibilityService() {
                             abs(it.bounds.exactCenterY() - centreY)
                     },
             )
-            .take(60)
+            .take(90)
             .sortedWith(compareBy({ it.bounds.top }, { it.bounds.left }))
         lastNodes = kept.map { it.node }
         val nodes = kept.mapIndexed { index, raw ->

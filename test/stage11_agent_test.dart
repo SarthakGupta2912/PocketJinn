@@ -25,7 +25,8 @@ class MiniInventory extends AppInventoryService {
   Future<List<InstalledApp>> ensureApps() async => _apps;
 
   @override
-  Future<String> openApp(InstalledApp app) async => 'Opening ${app.label}.';
+  Future<String> openApp(InstalledApp app, {bool freshStart = false}) async =>
+      'Opening ${app.label}.';
 }
 
 /// Agent fake: scripted screens and model answers, recorded actions.
@@ -219,6 +220,47 @@ void main() {
       expect(recipe.toJson()['taskName'], 'add a shopping note');
     });
 
+    test('keystrokes merge, duplicate taps dedupe, scrolls recorded', () {
+      Map<dynamic, dynamic> typeEvent(String text) => {
+        'action': 'type',
+        'viewId': 'com.example.jinn:id/title',
+        'text': text,
+        'description': 'Note title input',
+        'className': 'EditText',
+      };
+      const tapEvent = {
+        'action': 'tap',
+        'viewId': 'com.example.jinn:id/add',
+        'text': 'Add note',
+        'description': '',
+        'className': 'Button',
+      };
+      final recipe = RecipeService.buildFromTeachEvents(
+        events: [
+          tapEvent,
+          tapEvent,
+          {'action': 'scroll', 'direction': 'down'},
+          {'action': 'scroll', 'direction': 'down'},
+          typeEvent('S'),
+          typeEvent('Sh'),
+          typeEvent('Shopping'),
+        ],
+        taskName: 'add a shopping note',
+        packageName: 'com.example.jinn',
+        appLabel: 'Jinn Demo',
+        versionName: '1.0',
+        finalSignature: const ScreenSignature(
+          packageName: 'com.example.jinn',
+          activity: 'Done',
+          keyTexts: ['Saved'],
+        ),
+      );
+      expect(recipe.steps.map((s) => s.action), ['tap', 'scroll', 'type']);
+      expect(recipe.steps.last.text, 'Shopping');
+      expect(recipe.steps.last.expected!.keyTexts, ['Saved']);
+      expect(recipe.steps.last.expected!.activity, 'Done');
+    });
+
     test('locator matching prefers semantic hints over position', () {
       final nodes = [
         node(0, 'Cancel', viewId: 'com.example:id/cancel', path: [0, 0]),
@@ -240,6 +282,57 @@ void main() {
           const NodeLocator(centerX: 5, centerY: 5),
         ),
         isNull,
+      );
+      // Same view-id suffix in another package still counts.
+      final suffix = RecipeService.findNode(
+        nodes,
+        const NodeLocator(viewId: 'other.pkg:id/save', className: 'Button'),
+      );
+      expect(suffix?.id, 1);
+    });
+
+    test('replay scrolls to find a below-fold target', () async {
+      final inventory = MiniInventory([
+        InstalledApp(
+          label: 'Jinn Demo',
+          packageName: 'com.example.jinn',
+          versionName: '1.0',
+          firstInstallTime: DateTime(2026),
+          lastUpdateTime: DateTime(2026),
+        ),
+      ]);
+      final agent = FakeAgent(
+        inventory: inventory,
+        replies: ['{"action":"done"}'],
+      );
+      agent.screens.addAll([
+        screen('com.example.jinn', 'Main', [
+          node(0, 'Header'),
+          const AgentNode(id: 1, role: 'List', scrollable: true, text: 'List'),
+        ]),
+        screen('com.example.jinn', 'Main', [
+          node(0, 'Target row'),
+          const AgentNode(id: 1, role: 'List', scrollable: true, text: 'List'),
+        ]),
+      ]);
+      final recipe = Recipe(
+        id: 'test-scroll',
+        taskName: 'tap target row',
+        packageName: 'com.example.jinn',
+        appLabel: 'Jinn Demo',
+        versionName: '1.0',
+        steps: const [
+          RecipeStep(
+            action: 'tap',
+            locator: NodeLocator(text: 'Target row'),
+          ),
+        ],
+      );
+      final result = await agent.replayRecipe(recipe);
+      expect(result.success, isTrue, reason: result.message);
+      expect(
+        agent.performed.map((r) => r['action']),
+        containsAll(['scroll', 'tap']),
       );
     });
   });

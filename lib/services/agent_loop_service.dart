@@ -730,7 +730,9 @@ class AgentLoopService extends ChangeNotifier {
       }
       if (app != null) {
         try {
-          await inventory.openApp(app);
+          // Fresh task: replay must start from the app's home screen,
+          // not wherever the user left it (often the taught end screen).
+          await inventory.openApp(app, freshStart: true);
           await Future<void>.delayed(const Duration(milliseconds: 700));
         } on Object {
           // Locked-device notification handoff is fine to proceed from.
@@ -772,6 +774,24 @@ class AgentLoopService extends ChangeNotifier {
         AgentNode? node;
         if (step.locator != null) {
           node = RecipeService.findNode(observation.nodes, step.locator!);
+          // The target may simply be below the fold (the user scrolled
+          // while teaching, or the list starts higher now): scroll down
+          // and look again before giving up on this step.
+          var scrolls = 0;
+          while (node == null &&
+              scrolls < 3 &&
+              observation!.nodes.any((n) => n.scrollable)) {
+            final moved = await performAction({
+              'action': 'scroll',
+              'direction': 'down',
+            });
+            if (!moved) break;
+            auditActions.add('scroll down (looking for step ${i + 1})');
+            observation =
+                await _waitForChange(observation.signature) ?? observation;
+            node = RecipeService.findNode(observation.nodes, step.locator!);
+            scrolls++;
+          }
           if (node == null) {
             return AgentRunResult(
               success: false,
@@ -820,15 +840,19 @@ class AgentLoopService extends ChangeNotifier {
         if (step.action == 'wait' && step.waitMs > 0) {
           await Future<void>.delayed(Duration(milliseconds: step.waitMs));
         }
-        observation = await _waitForChange(observation.signature);
+        observation = await _waitForChange(observation!.signature);
         final expected = step.expected;
         if (expected != null && observation != null) {
+          // At least one expected text must still be visible. Requiring
+          // all of them failed real replays: list screens shift one row
+          // and the taught tap labels leave the screen by design.
           final mismatch =
               (expected.packageName.isNotEmpty &&
                   observation.packageName != expected.packageName) ||
-              !expected.keyTexts.every(
-                (text) => _observationContains(observation!, text),
-              );
+              (expected.keyTexts.isNotEmpty &&
+                  !expected.keyTexts.any(
+                    (text) => _observationContains(observation!, text),
+                  ));
           if (mismatch) {
             return AgentRunResult(
               success: false,
@@ -958,12 +982,16 @@ class AgentLoopService extends ChangeNotifier {
                 candidate.packageName == (initial?.packageName ?? ''),
           )
           .firstOrNull;
+      // Signature from the screen as it is NOW (teach stop), not from
+      // tap labels that may be gone from the final screen.
+      final finalObservation = await observe();
       var recipe = RecipeService.buildFromTeachEvents(
         events: events,
         taskName: task,
         packageName: initial?.packageName ?? '',
         appLabel: app?.label ?? '',
         versionName: app?.versionName ?? '',
+        finalSignature: finalObservation?.toSignature(),
       );
       if (recipe.steps.isEmpty) {
         _running = false;
@@ -1275,12 +1303,14 @@ class AgentLoopService extends ChangeNotifier {
     }
   }
 
-  /// Waits until the screen signature changes (max 3s debounce).
+  /// Waits until the screen signature changes. Polls fast (120 ms) with
+  /// a 1.5 s cap: real transitions land in a few hundred ms, and polling
+  /// observation is cheap compared to model calls.
   Future<AgentObservation?> _waitForChange(String previousSignature) async {
     AgentObservation? latest;
-    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    final deadline = DateTime.now().add(const Duration(milliseconds: 1500));
     while (DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
       latest = await observe();
       if (latest == null) return null;
       if (latest.blocked || latest.signature != previousSignature) {

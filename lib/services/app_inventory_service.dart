@@ -303,10 +303,12 @@ class AppInventoryService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Opens one app, throwing PlatformException with a spoken-style text.
-  Future<String> openApp(InstalledApp app) async {
+  /// [freshStart] clears the app's task first (recipe replay).
+  Future<String> openApp(InstalledApp app, {bool freshStart = false}) async {
     final reply = await _channel.invokeMethod<String>('openAppPackage', {
       'packageName': app.packageName,
       'profileSerial': app.profileSerial,
+      'freshStart': freshStart,
     });
     return reply ?? 'Opening ${app.label}.';
   }

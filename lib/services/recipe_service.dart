@@ -103,19 +103,28 @@ class RecipeService extends ChangeNotifier {
   }
 
   /// Builds a recipe from raw teach-mode events (native maps with
-  /// action/packageName/viewId/text/description/className/centerX/Y,
-  /// plus window events carrying packageName/activity).
+  /// action/packageName/viewId/text/description/className/parentPath/
+  /// centerX/Y, plus window and scroll events).
+  ///
+  /// Typing fires one event per keystroke: consecutive type steps on the
+  /// same field merge into one (keeping the final full text). Duplicate
+  /// taps on the same locator right after each other collapse to one.
+  /// [finalSignature], when given, is the screen observed at teach-stop
+  /// and replaces the guessed signature from tap texts — tap labels are
+  /// usually gone from the final screen, which used to fail verification.
   static Recipe buildFromTeachEvents({
     required List<Map<dynamic, dynamic>> events,
     required String taskName,
     required String packageName,
     required String appLabel,
     required String versionName,
+    ScreenSignature? finalSignature,
   }) {
     final steps = <RecipeStep>[];
     String lastPackage = packageName;
     String lastActivity = '';
     final keyTexts = <String>[];
+
     for (final event in events) {
       final kind = event['action']?.toString() ?? '';
       if (kind == 'window') {
@@ -123,35 +132,87 @@ class RecipeService extends ChangeNotifier {
         lastActivity = event['activity']?.toString() ?? lastActivity;
         continue;
       }
+      if (kind == 'scroll') {
+        if (steps.isNotEmpty && steps.last.action == 'scroll') continue;
+        steps.add(
+          RecipeStep(
+            action: 'scroll',
+            direction: event['direction']?.toString() ?? 'down',
+          ),
+        );
+        continue;
+      }
       if (kind != 'tap' && kind != 'type') continue;
       if (event['isPassword'] == true) continue;
       final text = event['text']?.toString() ?? '';
       if (text.isNotEmpty && !keyTexts.contains(text)) keyTexts.add(text);
+      final path = <int>[];
+      final rawPath = event['parentPath'];
+      if (rawPath is List) {
+        for (final entry in rawPath) {
+          if (entry is num) path.add(entry.toInt());
+        }
+      }
+      final locator = NodeLocator(
+        viewId: event['viewId']?.toString() ?? '',
+        text: text,
+        description: event['description']?.toString() ?? '',
+        className: event['className']?.toString() ?? '',
+        parentPath: path,
+        centerX: event['centerX'] is num
+            ? (event['centerX'] as num).toInt()
+            : 0,
+        centerY: event['centerY'] is num
+            ? (event['centerY'] as num).toInt()
+            : 0,
+      );
+      // Same field still being typed into: identity is view id +
+      // description + class (the typed text itself changes per key).
+      if (kind == 'type' &&
+          steps.isNotEmpty &&
+          steps.last.action == 'type' &&
+          steps.last.locator != null &&
+          steps.last.locator!.viewId == locator.viewId &&
+          steps.last.locator!.description == locator.description &&
+          steps.last.locator!.className == locator.className) {
+        // Same field still being typed into: keep only the latest text.
+        final previous = steps.removeLast();
+        steps.add(
+          RecipeStep(
+            action: 'type',
+            locator: previous.locator,
+            text: text,
+            expected: previous.expected,
+            waitMs: previous.waitMs,
+          ),
+        );
+        continue;
+      }
+      if (kind == 'tap' &&
+          steps.isNotEmpty &&
+          steps.last.action == 'tap' &&
+          steps.last.locator != null &&
+          steps.last.locator!.viewId == locator.viewId &&
+          steps.last.locator!.text == locator.text &&
+          steps.last.locator!.description == locator.description) {
+        continue;
+      }
       steps.add(
         RecipeStep(
           action: kind,
-          locator: NodeLocator(
-            viewId: event['viewId']?.toString() ?? '',
-            text: text,
-            description: event['description']?.toString() ?? '',
-            className: event['className']?.toString() ?? '',
-            centerX: event['centerX'] is num
-                ? (event['centerX'] as num).toInt()
-                : 0,
-            centerY: event['centerY'] is num
-                ? (event['centerY'] as num).toInt()
-                : 0,
-          ),
-          text: kind == 'type' ? (event['text']?.toString() ?? '') : '',
+          locator: locator,
+          text: kind == 'type' ? text : '',
         ),
       );
     }
     final now = DateTime.now().millisecondsSinceEpoch;
-    final signature = ScreenSignature(
-      packageName: lastPackage,
-      activity: lastActivity,
-      keyTexts: keyTexts.take(3).toList(),
-    );
+    final signature =
+        finalSignature ??
+        ScreenSignature(
+          packageName: lastPackage,
+          activity: lastActivity,
+          keyTexts: keyTexts.take(3).toList(),
+        );
     final signedSteps = steps.isEmpty
         ? steps
         : [
@@ -182,6 +243,10 @@ class RecipeService extends ChangeNotifier {
       var score = 0;
       if (locator.viewId.isNotEmpty && node.viewIdFull == locator.viewId) {
         score += 50;
+      } else if (locator.viewId.isNotEmpty &&
+          node.viewId.isNotEmpty &&
+          locator.viewId.endsWith('/${node.viewId}')) {
+        score += 25;
       }
       if (locator.text.isNotEmpty &&
           node.text.toLowerCase() == locator.text.toLowerCase()) {

@@ -105,8 +105,9 @@ object AppInventoryBridge {
             "openAppPackage" -> {
                 val packageName = call.argument<String>("packageName").orEmpty()
                 val profileSerial = call.argument<Int>("profileSerial") ?: 0
+                val freshStart = call.argument<Boolean>("freshStart") ?: false
                 try {
-                    result.success(openApp(context, packageName, profileSerial))
+                    result.success(openApp(context, packageName, profileSerial, freshStart))
                 } catch (error: Exception) {
                     result.error("OPEN_FAILED", error.message ?: "The app could not open.", null)
                 }
@@ -245,7 +246,14 @@ object AppInventoryBridge {
     }
 
     /// Opens one app by package, using LauncherApps for other profiles.
-    private fun openApp(context: Context, packageName: String, profileSerial: Int): String {
+    /// [freshStart] clears the existing task first (recipe replay needs
+    /// the app's home screen, not wherever the user left it).
+    private fun openApp(
+        context: Context,
+        packageName: String,
+        profileSerial: Int,
+        freshStart: Boolean = false,
+    ): String {
         val mine = AppInventoryHelper.currentSerial(context)
         if (profileSerial != mine && profileSerial >= 0) {
             val user = AppInventoryHelper.userForSerial(context, profileSerial)
@@ -260,6 +268,11 @@ object AppInventoryBridge {
         }
         val intent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: throw IllegalStateException("That app is not installed.")
+        if (freshStart) {
+            intent.addFlags(
+                Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK,
+            )
+        }
         val label = try {
             context.packageManager.getApplicationLabel(
                 context.packageManager.getApplicationInfo(packageName, 0),
