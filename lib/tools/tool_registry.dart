@@ -5,6 +5,7 @@ import 'dart:io';
 
 import '../models/tool_call.dart';
 import '../services/android_tool_service.dart';
+import '../services/app_capability_service.dart';
 import '../services/app_inventory_service.dart';
 import '../services/app_service.dart';
 import '../services/maps_service.dart';
@@ -24,6 +25,7 @@ import 'delete_temp_files_tool.dart';
 import 'device_info_tool.dart';
 import 'get_weather_tool.dart';
 import 'has_app_tool.dart';
+import 'list_app_capabilities_tool.dart';
 import 'list_apps_tool.dart';
 import 'navigate_to_tool.dart';
 import 'open_app_settings_tool.dart';
@@ -31,6 +33,7 @@ import 'open_app_tool.dart';
 import 'open_play_store_tool.dart';
 import 'recent_apps_tool.dart';
 import 'run_app_action_tool.dart';
+import 'run_app_capability_tool.dart';
 import 'search_nearby_tool.dart';
 import 'send_sms_tool.dart';
 import 'share_my_location_tool.dart';
@@ -52,8 +55,10 @@ class ToolRegistry {
     AppService? apps,
     WeatherService? weather,
     AppInventoryService? inventory,
+    AppCapabilityService? capabilities,
   }) {
     final inv = inventory ?? AppInventoryService();
+    final caps = capabilities ?? AppCapabilityService(inventory: inv);
     _tools = [
       const CurrentTimeTool(),
       ClearCommandsTool(clearCommands: clearCommands),
@@ -88,6 +93,8 @@ class ToolRegistry {
       AppSkillsInfoTool(inventory: inv),
       RunAppActionTool(inventory: inv),
       AddAppAliasTool(inventory: inv),
+      ListAppCapabilitiesTool(inventory: inv, capabilities: caps),
+      RunAppCapabilityTool(inventory: inv, capabilities: caps),
     ];
   }
 
@@ -117,6 +124,8 @@ class ToolRegistry {
     'app_skills_info',
     'add_app_alias',
     'run_app_action',
+    'list_app_capabilities',
+    'run_app_capability',
   };
 
   /// Returns only the tools declared to the language model.

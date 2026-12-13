@@ -222,6 +222,24 @@ object AppInventoryBridge {
                 result.success(AppInventoryHelper.probeAppFunctions(context))
             }
 
+            "scanAppCapabilities" -> {
+                val packageName = call.argument<String>("packageName").orEmpty()
+                Thread {
+                    try {
+                        val scanned = AppCapabilityHelper.scanPackage(context, packageName)
+                        mainHandler.post { result.success(scanned) }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            result.error(
+                                "SCAN_FAILED",
+                                error.message ?: "Capabilities could not be read.",
+                                null,
+                            )
+                        }
+                    }
+                }.start()
+            }
+
             else -> result.notImplemented()
         }
     }
@@ -277,14 +295,30 @@ object AppInventoryBridge {
         if (type.isNotBlank()) intent.type = type
         val packageName = call.argument<String>("packageName").orEmpty()
         if (packageName.isNotBlank()) intent.setPackage(packageName)
+        val componentClass = call.argument<String>("componentClass").orEmpty()
+        if (componentClass.isNotBlank()) {
+            val pkg = packageName.ifBlank {
+                call.argument<String>("targetPackage").orEmpty()
+            }
+            if (pkg.isNotBlank()) intent.setClassName(pkg, componentClass)
+        }
         val extras = call.argument<Map<*, *>>("extras") ?: emptyMap<Any, Any>()
         for ((key, value) in extras) {
             val name = key.toString()
-            val text = value?.toString() ?: continue
-            if (name.endsWith("_TIME_MS") || name == "beginTime" || name == "endTime") {
-                text.toLongOrNull()?.let { intent.putExtra(name, it) }
-            } else {
-                intent.putExtra(name, text)
+            when (value) {
+                is Boolean -> intent.putExtra(name, value)
+                is Int -> intent.putExtra(name, value)
+                is Long -> intent.putExtra(name, value)
+                is Double -> intent.putExtra(name, value)
+                is Float -> intent.putExtra(name, value)
+                else -> {
+                    val text = value?.toString() ?: continue
+                    if (name.endsWith("_TIME_MS") || name == "beginTime" || name == "endTime") {
+                        text.toLongOrNull()?.let { intent.putExtra(name, it) }
+                    } else {
+                        intent.putExtra(name, text)
+                    }
+                }
             }
         }
         return MapsBridge.openOrNotify(

@@ -7,8 +7,10 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocket_jinn/core/constants.dart';
+import 'package:pocket_jinn/models/app_capability.dart';
 import 'package:pocket_jinn/models/installed_app.dart';
 import 'package:pocket_jinn/models/tool_call.dart';
+import 'package:pocket_jinn/services/app_capability_service.dart';
 import 'package:pocket_jinn/services/app_inventory_service.dart';
 import 'package:pocket_jinn/services/app_question_router.dart';
 import 'package:pocket_jinn/services/app_service.dart';
@@ -20,11 +22,13 @@ import 'package:pocket_jinn/tools/app_skills_info_tool.dart';
 import 'package:pocket_jinn/tools/count_apps_tool.dart';
 import 'package:pocket_jinn/tools/device_info_tool.dart';
 import 'package:pocket_jinn/tools/has_app_tool.dart';
+import 'package:pocket_jinn/tools/list_app_capabilities_tool.dart';
 import 'package:pocket_jinn/tools/list_apps_tool.dart';
 import 'package:pocket_jinn/tools/open_app_settings_tool.dart';
 import 'package:pocket_jinn/tools/open_app_tool.dart';
 import 'package:pocket_jinn/tools/recent_apps_tool.dart';
 import 'package:pocket_jinn/tools/run_app_action_tool.dart';
+import 'package:pocket_jinn/tools/run_app_capability_tool.dart';
 import 'package:pocket_jinn/tools/uninstall_app_tool.dart';
 
 /// One fake installed app with sensible defaults.
@@ -119,6 +123,7 @@ class FakeAppInventory extends AppInventoryService {
   String? skillAction;
   String? skillUri;
   String? skillPackage;
+  String? skillComponent;
 
   @override
   List<InstalledApp> get apps => _fakeApps;
@@ -198,11 +203,13 @@ class FakeAppInventory extends AppInventoryService {
     String? uri,
     String? packageName,
     String? type,
-    Map<String, String> extras = const {},
+    String? componentClass,
+    Map<String, Object?> extras = const {},
   }) async {
     skillAction = action;
     skillUri = uri;
     skillPackage = packageName;
+    skillComponent = componentClass;
     return 'Opening that for you.';
   }
 
@@ -233,6 +240,50 @@ class FakeAppInventory extends AppInventoryService {
   @override
   Future<void> addUserAlias(String alias, String packageName) async {
     aliases[alias.toLowerCase()] = packageName;
+  }
+}
+
+/// Capability fake: canned scans, recorded runs, same guards as real.
+class FakeCapabilityService extends AppCapabilityService {
+  FakeCapabilityService(AppInventoryService inventory, this._caps)
+    : super(inventory: inventory);
+
+  final Map<String, AppCapabilities> _caps;
+  String? ranShortcutId;
+  String? ranJinnId;
+  Map<String, Object?>? ranJinnParams;
+
+  @override
+  Future<AppCapabilities?> capabilitiesFor(InstalledApp app) async =>
+      _caps[app.packageName];
+
+  @override
+  Future<String> runShortcut(
+    String packageName,
+    DiscoveredShortcut shortcut,
+  ) async {
+    if (!shortcut.enabled) {
+      throw CapabilityFailure('off');
+    }
+    if (!shortcut.exported) {
+      throw CapabilityFailure('private');
+    }
+    ranShortcutId = shortcut.id;
+    return 'Opening that shortcut.';
+  }
+
+  @override
+  Future<String> runJinnAction(
+    String packageName,
+    JinnAction action,
+    Map<String, Object?> parameters,
+  ) async {
+    if (!action.exported) {
+      throw CapabilityFailure('private');
+    }
+    ranJinnId = action.id;
+    ranJinnParams = parameters;
+    return 'Opening that action.';
   }
 }
 
@@ -377,8 +428,22 @@ void main() {
       expect(sendHi.arguments['app'], contains('telegram'));
       expect(sendHi.arguments['text'], 'hi');
 
-      expect(route('what can you do in WhatsApp?').tool, 'app_skills_info');
-      expect(route('WhatsApp mein kya kar sakte ho').tool, 'app_skills_info');
+      expect(
+        route('what can you do in WhatsApp?').tool,
+        'list_app_capabilities',
+      );
+      expect(
+        route('WhatsApp mein kya kar sakte ho').tool,
+        'list_app_capabilities',
+      );
+      expect(
+        route('open incognito in Chrome').arguments['action'],
+        'open_incognito',
+      );
+      expect(
+        route('run the QR scanner in WhatsApp').tool,
+        'run_app_capability',
+      );
       expect(route('uninstall PUBG').tool, 'uninstall_app');
       expect(route('settings for Spotify').tool, 'open_app_settings');
       expect(route('device info').tool, 'device_info');
@@ -713,6 +778,140 @@ void main() {
       expect(dial.uri, 'tel:12345');
 
       expect(skillForPackage('com.example.unknown'), isNull);
+    });
+  });
+
+  group('capability scanner tools (Stage 11)', () {
+    late FakeAppInventory inventory;
+    late FakeCapabilityService capabilityService;
+
+    AppCapabilities chromeCaps() => AppCapabilities(
+      packageName: 'com.android.chrome',
+      exportedActivities: [
+        ExportedActivityInfo(
+          className: 'org.chromium.chrome.browser.ChromeTabbedActivity',
+          filters: [
+            AppIntentFilterInfo(
+              actions: ['android.intent.action.VIEW'],
+              schemes: ['https'],
+              mimeTypes: ['text/html'],
+            ),
+          ],
+        ),
+      ],
+      shortcuts: [
+        DiscoveredShortcut(
+          id: 'incognito',
+          shortLabel: 'Incognito tab',
+          longLabel: 'Open incognito tab',
+          targetPackage: 'com.android.chrome',
+          targetClass:
+              'org.chromium.chrome.browser.incognito.IncognitoTabLauncher',
+        ),
+      ],
+    );
+
+    AppCapabilities demoCaps() => AppCapabilities(
+      packageName: 'com.example.jinn',
+      jinnActions: [
+        JinnAction(
+          id: 'create_note',
+          title: 'Create a note',
+          description: 'Creates a new note',
+          parameters: [JinnActionParameter(name: 'title', required: true)],
+          intent: JinnActionIntent(
+            action: 'android.intent.action.VIEW',
+            data: 'jinn://notes/create',
+            targetPackage: 'com.example.jinn',
+            extras: [JinnActionExtra(name: 'title', from: 'title')],
+          ),
+        ),
+        JinnAction(
+          id: 'secret_action',
+          title: 'Secret action',
+          description: 'Private demo action',
+          intent: JinnActionIntent(
+            action: 'android.intent.action.VIEW',
+            targetPackage: 'com.example.jinn',
+            targetClass: 'com.example.jinn.SecretActivity',
+          ),
+          exported: false,
+        ),
+      ],
+    );
+
+    setUp(() {
+      inventory = FakeAppInventory([
+        ...standardFakeApps(),
+        fakeApp('Jinn Demo', 'com.example.jinn', category: 'productivity'),
+      ]);
+      capabilityService = FakeCapabilityService(inventory, {
+        'com.android.chrome': chromeCaps(),
+        'com.example.jinn': demoCaps(),
+      });
+    });
+
+    test('list capabilities merges curated, shortcuts and actions', () async {
+      final tool = ListAppCapabilitiesTool(
+        inventory: inventory,
+        capabilities: capabilityService,
+      );
+      final chrome = await tool.run({'app': 'Chrome'});
+      expect(chrome['message'], contains('search the web'));
+      expect(chrome['message'], contains('incognito'));
+      expect(chrome['shortcuts'], hasLength(1));
+
+      final demo = await tool.run({'app': 'Jinn Demo'});
+      expect(demo['message'], contains('Create a note'));
+    });
+
+    test('incognito runs the verified Chrome component', () async {
+      final tool = RunAppCapabilityTool(
+        inventory: inventory,
+        capabilities: capabilityService,
+      );
+      final result = await tool.run({
+        'app': 'Chrome',
+        'capability': 'incognito tab',
+      });
+      expect(result['status'], 'success');
+      expect(inventory.skillComponent, contains('IncognitoTabLauncher'));
+      expect(result['message'], contains('incognito'));
+    });
+
+    test('jinn action runs with typed parameters', () async {
+      final tool = RunAppCapabilityTool(
+        inventory: inventory,
+        capabilities: capabilityService,
+      );
+      final result = await tool.run({
+        'app': 'Jinn Demo',
+        'capability': 'create note',
+        'title': 'Shopping list',
+      });
+      expect(result['status'], 'success');
+      expect(capabilityService.ranJinnId, 'create_note');
+      expect(capabilityService.ranJinnParams?['title'], 'Shopping list');
+    });
+
+    test('non-exported jinn action is refused, missing param asked', () async {
+      final tool = RunAppCapabilityTool(
+        inventory: inventory,
+        capabilities: capabilityService,
+      );
+      final secret = await tool.run({
+        'app': 'Jinn Demo',
+        'capability': 'secret action',
+      });
+      expect(secret['status'], 'error');
+      expect(secret['message'], contains('private'));
+
+      final missing = await tool.run({
+        'app': 'Jinn Demo',
+        'capability': 'create note',
+      });
+      expect(missing['status'], 'error');
+      expect(missing['message'], contains('title'));
     });
   });
 }

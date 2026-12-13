@@ -12,6 +12,7 @@ import '../models/contact_candidate.dart';
 import '../models/installed_app.dart';
 import '../models/tool_call.dart';
 import '../services/android_tool_service.dart';
+import '../services/app_capability_service.dart';
 import '../services/app_inventory_service.dart';
 import '../services/app_question_router.dart';
 import '../services/llm_service.dart';
@@ -65,8 +66,10 @@ class AssistantController extends ChangeNotifier {
     Future<Directory> Function()? tempDirectory,
     WeatherService? weather,
     AppInventoryService? appInventory,
+    AppCapabilityService? appCapabilities,
     this.onSpokenReply,
-  }) : _appInventory = appInventory {
+  }) : _appInventory = appInventory,
+       _appCapabilities = appCapabilities {
     _registry = ToolRegistry(
       clearCommands: _clearCommands,
       androidTools: const AndroidToolService(),
@@ -75,6 +78,7 @@ class AssistantController extends ChangeNotifier {
       tempDirectory: tempDirectory,
       weather: weather,
       inventory: appInventory,
+      capabilities: appCapabilities,
     );
     // Only the compact model set is declared: the code-routed Stage 10
     // tools overflow the 270M model's 1024-token window if declared.
@@ -99,6 +103,7 @@ class AssistantController extends ChangeNotifier {
   /// only the short summary is spoken.
   List<InstalledApp> latestApps = <InstalledApp>[];
   final AppInventoryService? _appInventory;
+  final AppCapabilityService? _appCapabilities;
   String? _pendingPlayStoreQuery;
   _PendingAppChoice? _pendingChoice;
   bool _isDisposed = false;
@@ -444,10 +449,29 @@ class AssistantController extends ChangeNotifier {
         parts.add('Installed apps that match: $appsPart.');
         final skillParts = <String>[];
         for (final match in matches) {
+          final labels = <String>[];
           final skill = skillForPackage(match.app.packageName);
-          if (skill == null) continue;
-          final actions = skill.actions.map((a) => a.name).join(', ');
-          skillParts.add('${_sanitizeAppLabel(match.app.label)}: $actions');
+          if (skill != null) {
+            labels.addAll(skill.actions.map((a) => a.name));
+          }
+          // Already-scanned discovered capabilities only (no scan here:
+          // prompting must stay fast and inside the token cap).
+          final caps =
+              _appCapabilities?.cachedCapabilities[match.app.packageName];
+          if (caps != null) {
+            for (final shortcut in caps.shortcuts.take(2)) {
+              if (shortcut.displayLabel.isNotEmpty) {
+                labels.add(_sanitizeAppLabel(shortcut.displayLabel));
+              }
+            }
+            for (final action in caps.jinnActions.take(2)) {
+              labels.add(_sanitizeAppLabel(action.displayTitle));
+            }
+          }
+          if (labels.isEmpty) continue;
+          skillParts.add(
+            '${_sanitizeAppLabel(match.app.label)}: ${labels.join(', ')}',
+          );
         }
         if (skillParts.isNotEmpty) {
           parts.add('In-app actions in those apps: ${skillParts.join('; ')}.');

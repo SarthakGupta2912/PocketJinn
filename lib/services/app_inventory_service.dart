@@ -338,18 +338,23 @@ class AppInventoryService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Runs one documented skill intent built by the Dart skill definitions.
+  /// [componentClass] targets one exported activity directly (for example
+  /// Chrome's incognito launcher); extras may carry typed values.
   Future<String> runSkillIntent({
     required String action,
     String? uri,
     String? packageName,
     String? type,
-    Map<String, String> extras = const {},
+    String? componentClass,
+    Map<String, Object?> extras = const {},
   }) async {
     final reply = await _channel.invokeMethod<String>('runSkillIntent', {
       'action': action,
       'uri': uri ?? '',
       'packageName': packageName ?? '',
       'type': type ?? '',
+      'componentClass': componentClass ?? '',
+      'targetPackage': packageName ?? '',
       'extras': extras,
     });
     return reply ?? 'Opening that for you.';

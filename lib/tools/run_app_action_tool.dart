@@ -159,6 +159,7 @@ class RunAppActionTool extends BaseTool {
         uri: spec.uri,
         packageName: spec.packageName,
         type: spec.type,
+        componentClass: spec.componentClass,
         extras: spec.extras,
       );
       return {'status': 'success', 'message': skillAction.doneMessage};

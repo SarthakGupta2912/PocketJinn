@@ -12,6 +12,7 @@ class SkillIntentSpec {
     this.uri,
     this.packageName,
     this.type,
+    this.componentClass,
     this.extras = const {},
   });
 
@@ -23,6 +24,9 @@ class SkillIntentSpec {
 
   /// Optional target package; null means any app may handle it.
   final String? packageName;
+
+  /// Optional explicit exported activity class inside [packageName].
+  final String? componentClass;
 
   /// Optional MIME type.
   final String? type;
@@ -172,7 +176,8 @@ SkillIntentSpec? _youTubeMusicIntent(
   if (query.isEmpty) return null;
   return SkillIntentSpec(
     action: 'android.intent.action.VIEW',
-    uri: 'https://music.youtube.com/search?q='
+    uri:
+        'https://music.youtube.com/search?q='
         '${Uri.encodeQueryComponent(query)}',
     packageName: targetPackage,
   );
@@ -214,12 +219,23 @@ SkillIntentSpec? _mapsIntent(
   );
 }
 
-/// Chrome search and URL opening through plain VIEW https intents.
+/// Chrome search, URL opening, and incognito through its exported
+/// IncognitoTabLauncher component (verified on device with
+/// `am start -n` during Stage 11; it delegates to ChromeTabbedActivity
+/// with an incognito tab).
 SkillIntentSpec? _chromeIntent(
   String action,
   Map<String, String> parameters,
   String targetPackage,
 ) {
+  if (action == 'open_incognito') {
+    return SkillIntentSpec(
+      action: 'android.intent.action.MAIN',
+      packageName: targetPackage,
+      componentClass:
+          'org.chromium.chrome.browser.incognito.IncognitoTabLauncher',
+    );
+  }
   if (action == 'search') {
     final query = (parameters['query'] ?? '').trim();
     if (query.isEmpty) return null;
@@ -462,6 +478,11 @@ const List<AppSkill> appSkills = [
         'search',
         'search the web in Chrome',
         'Opening that search in Chrome.',
+      ),
+      AppSkillAction(
+        'open_incognito',
+        'open a private incognito tab',
+        'Opening a private incognito tab in Chrome.',
       ),
       AppSkillAction('open_url', 'open a website link', 'Opening that link.'),
     ],

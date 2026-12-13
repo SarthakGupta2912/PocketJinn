@@ -14,6 +14,7 @@ import '../controllers/assistant_controller.dart';
 import '../controllers/voice_controller.dart';
 import '../controllers/wake_word_controller.dart';
 import '../models/contact_candidate.dart';
+import '../services/app_capability_service.dart';
 import '../services/app_inventory_service.dart';
 import '../services/debug_command_service.dart';
 import '../services/tts_service.dart';
@@ -76,12 +77,14 @@ class _HomeScreenState extends State<HomeScreen> {
   late final TtsService _ttsService;
   late final DebugCommandService _debugService;
   late final AppInventoryService _appInventory;
+  late final AppCapabilityService _appCapabilities;
 
   @override
   void initState() {
     super.initState();
     _ttsService = TtsService();
     _appInventory = AppInventoryService();
+    _appCapabilities = AppCapabilityService(inventory: _appInventory);
     unawaited(_prepareVoice());
     _controller = AssistantController(
       confirmRiskyAction: _confirmRiskyAction,
@@ -90,6 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
       tempDirectory: getApplicationSupportDirectory,
       weather: WeatherService(locationProvider: coarseWeatherLocation),
       appInventory: _appInventory,
+      appCapabilities: _appCapabilities,
       onSpokenReply: (reply) => _ttsService.speak(reply),
     );
     _wakeController = WakeWordController(onWake: _startVoiceFromWake);
@@ -115,6 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     _debugService.start();
     unawaited(_appInventory.initialize());
+    unawaited(_appCapabilities.initialize());
     unawaited(_controller.restoreBrain());
     unawaited(_voiceController.warmUp());
     unawaited(_wakeController.initialize());
@@ -141,6 +146,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _debugService.stop();
+    _appCapabilities.dispose();
     _appInventory.dispose();
     _wakeController.dispose();
     _voiceController.dispose();

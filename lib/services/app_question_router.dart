@@ -116,13 +116,14 @@ ToolCall? routeAppCommand(String command) {
     );
   }
 
-  // 2) "What can you do in WhatsApp?"
+  // 2) "What can you do in WhatsApp?" — the scanner-backed list (curated
+  // skills plus discovered shortcuts/actions), not just curated skills.
   match = RegExp(
     r"^(?:what can you do (?:in|with|inside)|tell me what you can do in)\s+(.+)$",
   ).firstMatch(bare);
   if (match != null) {
     return ToolCall(
-      tool: 'app_skills_info',
+      tool: 'list_app_capabilities',
       arguments: {'app': _cleanName(match.group(1)!)},
     );
   }
@@ -131,8 +132,32 @@ ToolCall? routeAppCommand(String command) {
   ).firstMatch(bare);
   if (match != null) {
     return ToolCall(
-      tool: 'app_skills_info',
+      tool: 'list_app_capabilities',
       arguments: {'app': _cleanName(match.group(1)!)},
+    );
+  }
+
+  // 2b) Incognito/private tab in a browser.
+  match = RegExp(
+    r"^(?:open|launch|start|kholo)\s+(?:an?\s+)?(?:incognito|private)(?:\s+(?:tab|mode))?(?:\s+(?:in|on))?\s+(.+)$",
+  ).firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_app_action',
+      arguments: {
+        'action': 'open_incognito',
+        'app': _cleanName(match.group(1)!),
+      },
+    );
+  }
+  match = RegExp(r"^(.+?)\s+incognito(?:\s+mode)?$").firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_app_action',
+      arguments: {
+        'action': 'open_incognito',
+        'app': _cleanName(match.group(1)!),
+      },
     );
   }
 
@@ -477,6 +502,19 @@ ToolCall? routeAppCommand(String command) {
         },
       );
     }
+  }
+
+  // 11c) Generic in-app capability: "run the QR scanner in WhatsApp",
+  // "use dark mode in Chrome". The matcher inside the tool decides.
+  match = RegExp(r"^(?:run|use)\s+(.+?)\s+(?:in|on)\s+(.+)$").firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_app_capability',
+      arguments: {
+        'capability': match.group(1)!.trim(),
+        'app': _cleanName(match.group(2)!),
+      },
+    );
   }
 
   // 12) Plain open, last so richer commands above win first.
