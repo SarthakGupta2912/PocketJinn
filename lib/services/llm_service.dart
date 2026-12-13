@@ -227,6 +227,26 @@ class LlmService {
     return LlmAnswer(text: _cleanText(raw), toolCall: call, toolResult: result);
   }
 
+  /// One stateless raw generation for the accessibility agent (Stage 11):
+  /// fresh chat every call, so screen prompts never accumulate in the
+  /// session history and overflow the 1024-token window. The agent builds
+  /// its context (goal, recent actions, compact screen) into [prompt]
+  /// itself and expects one JSON action back.
+  Future<String> askRaw(String prompt) async {
+    await resetConversation();
+    final chat = _chat;
+    if (chat == null) throw StateError('The local model is not ready.');
+    await chat.addQueryChunk(Message.text(text: prompt, isUser: true));
+    final text = StringBuffer();
+    await for (final response in chat.generateChatResponseAsync()) {
+      if (response case TextResponse(:final token)) text.write(token);
+    }
+    // The agent prompt now lives in this session; force the next normal
+    // ask() to start clean as well.
+    _needsFreshChat = true;
+    return text.toString();
+  }
+
   /// Recreates the chat so a failed or malformed turn cannot poison the next.
   Future<void> resetConversation() async {
     if (_chat == null) return;

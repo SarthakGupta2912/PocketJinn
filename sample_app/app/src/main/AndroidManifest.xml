@@ -48,6 +48,11 @@
         </activity>
 
         <activity
+            android:name=".FakeBankActivity"
+            android:exported="true"
+            android:label="FakeBank test screen" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="true"
             android:permission="com.Sarthak.pocket_jinn.permission.JINN_CONTROL"

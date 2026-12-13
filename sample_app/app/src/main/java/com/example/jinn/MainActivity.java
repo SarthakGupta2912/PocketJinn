@@ -125,6 +125,13 @@ public class MainActivity extends android.app.Activity {
         });
         root.addView(theme);
 
+        Button fakeBank = new Button(this);
+        fakeBank.setText("Open fake bank test screen");
+        fakeBank.setContentDescription("Open fake bank test screen button");
+        fakeBank.setOnClickListener(view ->
+                startActivity(new Intent(MainActivity.this, FakeBankActivity.class)));
+        root.addView(fakeBank);
+
         Button settings = new Button(this);
         settings.setText("Open demo settings");
         settings.setContentDescription("Open demo settings button");

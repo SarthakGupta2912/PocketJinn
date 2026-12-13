@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">Pocket Jinn screen control: helps Jinn see buttons on screen and tap or type only when you ask it to do a task, with a visible Stop button. It never reads password fields or banking/payment screens.</string>
+</resources>

@@ -10,12 +10,15 @@ import 'package:flutter/foundation.dart';
 import '../core/personality_constants.dart';
 import '../models/contact_candidate.dart';
 import '../models/installed_app.dart';
+import '../models/recipe.dart';
 import '../models/tool_call.dart';
+import '../services/agent_loop_service.dart';
 import '../services/android_tool_service.dart';
 import '../services/app_capability_service.dart';
 import '../services/app_inventory_service.dart';
 import '../services/app_question_router.dart';
 import '../services/llm_service.dart';
+import '../services/recipe_service.dart';
 import '../services/weather_service.dart';
 import '../tools/app_skills/app_skill.dart';
 import '../tools/app_tool_helpers.dart';
@@ -67,9 +70,12 @@ class AssistantController extends ChangeNotifier {
     WeatherService? weather,
     AppInventoryService? appInventory,
     AppCapabilityService? appCapabilities,
+    AgentLoopService? agentService,
+    RecipeService? recipeService,
     this.onSpokenReply,
   }) : _appInventory = appInventory,
        _appCapabilities = appCapabilities {
+    _recipeService = recipeService;
     _registry = ToolRegistry(
       clearCommands: _clearCommands,
       androidTools: const AndroidToolService(),
@@ -79,6 +85,7 @@ class AssistantController extends ChangeNotifier {
       weather: weather,
       inventory: appInventory,
       capabilities: appCapabilities,
+      agent: agentService,
     );
     // Only the compact model set is declared: the code-routed Stage 10
     // tools overflow the 270M model's 1024-token window if declared.
@@ -104,6 +111,8 @@ class AssistantController extends ChangeNotifier {
   List<InstalledApp> latestApps = <InstalledApp>[];
   final AppInventoryService? _appInventory;
   final AppCapabilityService? _appCapabilities;
+  late final RecipeService? _recipeService;
+  Recipe? _pendingRecipeDraft;
   String? _pendingPlayStoreQuery;
   _PendingAppChoice? _pendingChoice;
   bool _isDisposed = false;
@@ -175,6 +184,19 @@ class AssistantController extends ChangeNotifier {
       latestApps = <InstalledApp>[];
       _showReply(trimmedCommand, localReply);
       return;
+    }
+
+    // A finished agent run the user now confirms by voice ("that was
+    // right"): save its recipe. Any other command drops the draft.
+    final recipeDraft = _pendingRecipeDraft;
+    if (recipeDraft != null) {
+      _pendingRecipeDraft = null;
+      if (_isRecipeAffirmation(trimmedCommand)) {
+        await _recipeService?.save(recipeDraft);
+        latestApps = <InstalledApp>[];
+        _showReply(trimmedCommand, 'Saved as a learned skill.');
+        return;
+      }
     }
 
     // A category choice ("Spotify or YouTube Music?") answered by name:
@@ -346,6 +368,8 @@ class AssistantController extends ChangeNotifier {
   void _captureToolSideEffects(Map<String, dynamic>? result) {
     latestApps = <InstalledApp>[];
     _pendingPlayStoreQuery = null;
+    final draft = result?['recipeDraft'];
+    _pendingRecipeDraft = draft is Map ? Recipe.fromJson(draft) : null;
     if (result == null) {
       _pendingChoice = null;
       return;
@@ -390,6 +414,19 @@ class AssistantController extends ChangeNotifier {
     if (isInvalidDoubleError(error)) return invalidDoubleFallbackText;
     if (isContextLimitError(error)) return contextLimitFallbackText;
     return 'The command could not be completed: $error';
+  }
+
+  /// One stateless model generation for the accessibility agent.
+  Future<String> askRawForAgent(String prompt) => _llmService.askRaw(prompt);
+
+  /// True when the user confirms an agent run was correct, by voice.
+  bool _isRecipeAffirmation(String command) {
+    final text = command.trim().toLowerCase();
+    return _isAffirmative(text) ||
+        text.contains('right') ||
+        text.contains('correct') ||
+        text.contains('sahi') ||
+        text.contains('perfect');
   }
 
   /// True for a plain yes in English or Hinglish.

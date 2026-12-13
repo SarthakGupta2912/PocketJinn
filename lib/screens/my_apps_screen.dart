@@ -11,7 +11,10 @@ import 'package:flutter/material.dart';
 import '../core/app_categories.dart';
 import '../core/app_theme.dart';
 import '../models/installed_app.dart';
+import '../services/agent_loop_service.dart';
+import '../services/app_capability_service.dart';
 import '../services/app_inventory_service.dart';
+import '../services/recipe_service.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_dropdown.dart';
@@ -19,14 +22,30 @@ import '../widgets/app_scaffold.dart';
 import '../widgets/app_text.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/app_list_tile.dart';
+import 'app_capabilities_screen.dart';
 import '../widgets/section_title.dart';
 
 /// Full searchable list of the phone's launchable apps.
 class MyAppsScreen extends StatefulWidget {
-  const MyAppsScreen({super.key, required this.inventory});
+  const MyAppsScreen({
+    super.key,
+    required this.inventory,
+    this.capabilities,
+    this.agent,
+    this.recipes,
+  });
 
   /// The inventory backing this screen.
   final AppInventoryService inventory;
+
+  /// Capability scanner for the per-app capabilities screen.
+  final AppCapabilityService? capabilities;
+
+  /// Agent service for learned-skill replay (optional).
+  final AgentLoopService? agent;
+
+  /// Learned recipes (optional).
+  final RecipeService? recipes;
 
   @override
   State<MyAppsScreen> createState() => _MyAppsScreenState();
@@ -241,7 +260,25 @@ class _MyAppsScreenState extends State<MyAppsScreen> {
       app: app,
       inventory: widget.inventory,
       onTap: () => unawaited(openInstalledApp(context, widget.inventory, app)),
-      onLongPress: () => unawaited(showInstalledAppInfo(context, app)),
+      onLongPress: () => unawaited(
+        showInstalledAppInfo(
+          context,
+          app,
+          onShowCapabilities: widget.capabilities == null
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (context) => AppCapabilitiesScreen(
+                      app: app,
+                      inventory: widget.inventory,
+                      capabilities: widget.capabilities!,
+                      agent: widget.agent,
+                      recipes: widget.recipes,
+                    ),
+                  ),
+                ),
+        ),
+      ),
     );
   }
 

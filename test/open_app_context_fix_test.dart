@@ -7,7 +7,9 @@
 // and converted to friendly replies.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pocket_jinn/services/agent_loop_service.dart';
 import 'package:pocket_jinn/services/android_tool_service.dart';
+import 'package:pocket_jinn/services/app_inventory_service.dart';
 import 'package:pocket_jinn/services/app_question_router.dart';
 import 'package:pocket_jinn/services/command_shortcuts.dart';
 import 'package:pocket_jinn/services/llm_service.dart';
@@ -100,6 +102,10 @@ void main() {
       final registry = ToolRegistry(
         clearCommands: () {},
         androidTools: const AndroidToolService(),
+        agent: AgentLoopService(
+          inventory: AppInventoryService(),
+          askRaw: (_) async => '',
+        ),
       );
       final modelNames = registry.modelTools.map((tool) => tool.name).toSet();
       for (final routed in ToolRegistry.codeRoutedToolNames) {

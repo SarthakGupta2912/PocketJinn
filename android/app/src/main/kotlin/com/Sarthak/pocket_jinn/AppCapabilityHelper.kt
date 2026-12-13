@@ -16,6 +16,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Resources
+import android.net.Uri
 import android.content.res.XmlResourceParser
 import android.os.Build
 import org.xmlpull.v1.XmlPullParser
@@ -29,17 +30,23 @@ object AppCapabilityHelper {
     /// collected from queryIntentActivities results for these actions.
     // Keep this list short: every probe is a PackageManager query over
     // the package, and a cold scan must stay near a second or two.
-    private val probeActions = listOf(
-        Intent.ACTION_MAIN,
-        Intent.ACTION_VIEW,
-        Intent.ACTION_EDIT,
-        Intent.ACTION_INSERT,
-        Intent.ACTION_PICK,
-        Intent.ACTION_GET_CONTENT,
-        Intent.ACTION_DIAL,
-        Intent.ACTION_SEND,
-        Intent.ACTION_SENDTO,
-    )
+    // Each probe intent carries the data/category a real filter needs to
+    // match at all (implicit resolution checks action + data + type).
+    private fun probeIntents(packageName: String): List<Intent> {
+        fun base(action: String) = Intent(action).setPackage(packageName)
+        return listOf(
+            base(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+            base(Intent.ACTION_VIEW).setData(Uri.parse("https://example.com")),
+            base(Intent.ACTION_VIEW).setData(Uri.parse("geo:0,0?q=paris")),
+            base(Intent.ACTION_EDIT).setData(Uri.parse("content://example/item")),
+            base(Intent.ACTION_INSERT).setType("vnd.android.cursor.dir/event"),
+            base(Intent.ACTION_PICK).setType("*/*"),
+            base(Intent.ACTION_GET_CONTENT).setType("*/*"),
+            base(Intent.ACTION_DIAL).setData(Uri.parse("tel:123")),
+            base(Intent.ACTION_SEND).setType("text/plain"),
+            base(Intent.ACTION_SENDTO).setData(Uri.parse("mailto:test@example.com")),
+        )
+    }
 
     /// Scans one package. Never throws: failures degrade to empty lists.
     fun scanPackage(context: Context, packageName: String): Map<String, Any?> {
@@ -69,11 +76,10 @@ object AppCapabilityHelper {
         val exportedActivities = ArrayList<Map<String, Any?>>()
         for (activity in activities) {
             if (exportedByClass[activity.name] != true) continue
-            val filters = filtersByClass[activity.name] ?: continue
             exportedActivities.add(
                 mapOf(
                     "className" to activity.name,
-                    "filters" to filters,
+                    "filters" to (filtersByClass[activity.name] ?: emptyList()),
                 ),
             )
         }
@@ -108,14 +114,17 @@ object AppCapabilityHelper {
     }
 
     /// Discovers intent filters per activity class via resolve queries.
+    /// Best effort: on some Android versions ResolveInfo.filter is null
+    /// for query results, leaving filters empty while exported activity
+    /// names, shortcuts and contract actions still scan correctly
+    /// (observed on the Android 12 test tablet for Chrome).
     private fun collectFilters(
         packageManager: PackageManager,
         packageName: String,
     ): Map<String, List<Map<String, Any?>>> {
         val byClass = LinkedHashMap<String, MutableList<Map<String, Any?>>>()
         val seen = HashSet<String>()
-        for (action in probeActions) {
-            val intent = Intent(action).setPackage(packageName)
+        for (intent in probeIntents(packageName)) {
             val resolved = try {
                 packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
             } catch (error: Exception) {

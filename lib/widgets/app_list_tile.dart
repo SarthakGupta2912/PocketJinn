@@ -87,8 +87,9 @@ class AppListTile extends StatelessWidget {
 /// Shows one app's facts in a simple dialog.
 Future<void> showInstalledAppInfo(
   BuildContext context,
-  InstalledApp app,
-) async {
+  InstalledApp app, {
+  VoidCallback? onShowCapabilities,
+}) async {
   String dateText(DateTime time) {
     if (time.year <= 1970) return 'Unknown';
     const months = [
@@ -137,6 +138,15 @@ Future<void> showInstalledAppInfo(
       ),
       actionsPadding: const EdgeInsets.all(AppSpacing.medium),
       actions: [
+        if (onShowCapabilities != null)
+          AppButton(
+            label: 'What can Jinn do?',
+            expand: false,
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              onShowCapabilities();
+            },
+          ),
         AppButton(
           label: 'Close',
           expand: false,

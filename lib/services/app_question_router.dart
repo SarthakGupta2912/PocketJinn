@@ -504,6 +504,36 @@ ToolCall? routeAppCommand(String command) {
     }
   }
 
+  // 11a) Teach mode: "let me teach you how to add a note in Jinn Demo".
+  match = RegExp(
+    r"^(?:let me teach you|i will teach you|i'll teach you|teach you) how to\s+(.+)$",
+  ).firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'teach_mode',
+      arguments: {'task': match.group(1)!.trim()},
+    );
+  }
+
+  // 11b2) Agent tasks in safe, testable apps: "turn on dark mode in
+  // Settings", "compute 15% of 480 in Calculator", "do X in Settings".
+  match = RegExp(
+    r"^(?:turn on|turn off|enable|disable|compute|calculate)\s+(.+?)\s+in\s+(settings|clock|calculator|files|jinn demo)$",
+  ).firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_agent_task',
+      arguments: {'goal': bare, 'app': _cleanName(match.group(2)!)},
+    );
+  }
+  match = RegExp(r"^(?:do|finish|complete)\s+(.+?)\s+(?:in|on)\s+(.+)$").firstMatch(bare);
+  if (match != null) {
+    return ToolCall(
+      tool: 'run_agent_task',
+      arguments: {'goal': bare, 'app': _cleanName(match.group(2)!)},
+    );
+  }
+
   // 11c) Generic in-app capability: "run the QR scanner in WhatsApp",
   // "use dark mode in Chrome". The matcher inside the tool decides.
   match = RegExp(r"^(?:run|use)\s+(.+?)\s+(?:in|on)\s+(.+)$").firstMatch(bare);

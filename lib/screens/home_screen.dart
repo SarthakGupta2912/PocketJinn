@@ -14,18 +14,23 @@ import '../controllers/assistant_controller.dart';
 import '../controllers/voice_controller.dart';
 import '../controllers/wake_word_controller.dart';
 import '../models/contact_candidate.dart';
+import '../services/agent_loop_service.dart';
 import '../services/app_capability_service.dart';
 import '../services/app_inventory_service.dart';
 import '../services/debug_command_service.dart';
+import '../services/recipe_service.dart';
 import '../services/tts_service.dart';
 import '../services/wake_settings_store.dart';
 import '../services/weather_service.dart';
+import '../screens/agent_run_screen.dart';
+import '../screens/app_capabilities_screen.dart';
 import '../screens/my_apps_screen.dart';
 import '../screens/onboarding_screen.dart';
 import '../screens/settings_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../widgets/app_text.dart';
 import '../widgets/app_button.dart';
+import '../widgets/app_text_field.dart';
 import '../widgets/app_icon_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_list_tile.dart';
@@ -78,6 +83,9 @@ class _HomeScreenState extends State<HomeScreen> {
   late final DebugCommandService _debugService;
   late final AppInventoryService _appInventory;
   late final AppCapabilityService _appCapabilities;
+  late final RecipeService _recipes;
+  late final AgentLoopService _agentService;
+  bool _agentScreenOpen = false;
 
   @override
   void initState() {
@@ -85,6 +93,21 @@ class _HomeScreenState extends State<HomeScreen> {
     _ttsService = TtsService();
     _appInventory = AppInventoryService();
     _appCapabilities = AppCapabilityService(inventory: _appInventory);
+    _recipes = RecipeService();
+    _agentService = AgentLoopService(
+      inventory: _appInventory,
+      askRaw: (prompt) => _controller.askRawForAgent(prompt),
+      onConfirm: ({required title, required message, required label}) =>
+          AppConfirmDialog.show(
+            context: context,
+            title: title,
+            message: message,
+            confirmLabel: label,
+          ),
+      onAskText: _askAgentText,
+      onRunStarted: _openAgentScreen,
+      recipes: _recipes,
+    );
     unawaited(_prepareVoice());
     _controller = AssistantController(
       confirmRiskyAction: _confirmRiskyAction,
@@ -94,6 +117,8 @@ class _HomeScreenState extends State<HomeScreen> {
       weather: WeatherService(locationProvider: coarseWeatherLocation),
       appInventory: _appInventory,
       appCapabilities: _appCapabilities,
+      agentService: _agentService,
+      recipeService: _recipes,
       onSpokenReply: (reply) => _ttsService.speak(reply),
     );
     _wakeController = WakeWordController(onWake: _startVoiceFromWake);
@@ -120,6 +145,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _debugService.start();
     unawaited(_appInventory.initialize());
     unawaited(_appCapabilities.initialize());
+    unawaited(_agentService.initialize());
     unawaited(_controller.restoreBrain());
     unawaited(_voiceController.warmUp());
     unawaited(_wakeController.initialize());
@@ -146,6 +172,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _debugService.stop();
+    _agentService.dispose();
+    _recipes.dispose();
     _appCapabilities.dispose();
     _appInventory.dispose();
     _wakeController.dispose();
@@ -318,7 +346,23 @@ class _HomeScreenState extends State<HomeScreen> {
               inventory: _appInventory,
               onTap: () =>
                   unawaited(openInstalledApp(context, _appInventory, app)),
-              onLongPress: () => unawaited(showInstalledAppInfo(context, app)),
+              onLongPress: () => unawaited(
+                showInstalledAppInfo(
+                  context,
+                  app,
+                  onShowCapabilities: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (context) => AppCapabilitiesScreen(
+                        app: app,
+                        inventory: _appInventory,
+                        capabilities: _appCapabilities,
+                        agent: _agentService,
+                        recipes: _recipes,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           if (apps.length > 8)
             AppText(
@@ -343,9 +387,66 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openMyApps() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (context) => MyAppsScreen(inventory: _appInventory),
+        builder: (context) => MyAppsScreen(
+          inventory: _appInventory,
+          capabilities: _appCapabilities,
+          agent: _agentService,
+          recipes: _recipes,
+        ),
       ),
     );
+  }
+
+  /// Opens the agent run screen once per run.
+  void _openAgentScreen() {
+    if (!mounted || _agentScreenOpen) return;
+    _agentScreenOpen = true;
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute<void>(
+            builder: (context) => AgentRunScreen(agent: _agentService),
+          ),
+        )
+        .whenComplete(() => _agentScreenOpen = false);
+  }
+
+  /// Asks for free text (teach-mode parameter naming).
+  Future<String?> _askAgentText(String prompt) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: const AppText('Teach Jinn', role: AppTextRole.title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppText(prompt, role: AppTextRole.body),
+            AppTextField(
+              controller: controller,
+              hintText: 'Parameter name (blank keeps it fixed)',
+            ),
+          ],
+        ),
+        actions: [
+          AppButton(
+            label: 'Cancel',
+            isSecondary: true,
+            expand: false,
+            onPressed: () => Navigator.of(dialogContext).pop(),
+          ),
+          AppButton(
+            label: 'OK',
+            expand: false,
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return result;
   }
 
   /// Opens the Stage 3B speech settings screen.
@@ -357,6 +458,8 @@ class _HomeScreenState extends State<HomeScreen> {
           wakeController: _wakeController,
           ttsService: _ttsService,
           appInventory: _appInventory,
+          agentService: _agentService,
+          recipes: _recipes,
         ),
       ),
     );

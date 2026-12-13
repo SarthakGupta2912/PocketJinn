@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import '../models/tool_call.dart';
+import '../services/agent_loop_service.dart';
 import '../services/android_tool_service.dart';
 import '../services/app_capability_service.dart';
 import '../services/app_inventory_service.dart';
@@ -32,6 +33,7 @@ import 'open_app_settings_tool.dart';
 import 'open_app_tool.dart';
 import 'open_play_store_tool.dart';
 import 'recent_apps_tool.dart';
+import 'run_agent_task_tool.dart';
 import 'run_app_action_tool.dart';
 import 'run_app_capability_tool.dart';
 import 'search_nearby_tool.dart';
@@ -41,6 +43,7 @@ import 'show_on_map_tool.dart';
 import 'set_alarm_tool.dart';
 import 'stop_everything_tool.dart';
 import 'turn_off_wake_tool.dart';
+import 'teach_mode_tool.dart';
 import 'uninstall_app_tool.dart';
 
 /// Stores tools, creates declarations and safely dispatches calls.
@@ -56,6 +59,7 @@ class ToolRegistry {
     WeatherService? weather,
     AppInventoryService? inventory,
     AppCapabilityService? capabilities,
+    AgentLoopService? agent,
   }) {
     final inv = inventory ?? AppInventoryService();
     final caps = capabilities ?? AppCapabilityService(inventory: inv);
@@ -95,6 +99,8 @@ class ToolRegistry {
       AddAppAliasTool(inventory: inv),
       ListAppCapabilitiesTool(inventory: inv, capabilities: caps),
       RunAppCapabilityTool(inventory: inv, capabilities: caps),
+      if (agent != null) RunAgentTaskTool(inventory: inv, agent: agent),
+      if (agent != null) TeachModeTool(agent: agent),
     ];
   }
 
@@ -126,6 +132,8 @@ class ToolRegistry {
     'run_app_action',
     'list_app_capabilities',
     'run_app_capability',
+    'run_agent_task',
+    'teach_mode',
   };
 
   /// Returns only the tools declared to the language model.
