@@ -218,6 +218,10 @@ object AppInventoryBridge {
                 result.success(AppInventoryHelper.deviceInfo(context))
             }
 
+            "appFunctionsProbe" -> {
+                result.success(AppInventoryHelper.probeAppFunctions(context))
+            }
+
             else -> result.notImplemented()
         }
     }

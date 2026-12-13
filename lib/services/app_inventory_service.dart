@@ -79,6 +79,36 @@ class AppInventoryService extends ChangeNotifier with WidgetsBindingObserver {
     return scanInstalledApps();
   }
 
+  /// Rung 1 probe result, filled by [probeAppFunctions]. AppFunctions is
+  /// Android 16+ and calling other apps needs a system-assistant-only
+  /// permission, so on most devices this honestly stays false and the
+  /// capability ladder moves straight to Rung 2.
+  Map<dynamic, dynamic>? _appFunctionsProbe;
+
+  /// True only when the probe proved AppFunctions usable on this device.
+  bool get appFunctionsAvailable => _appFunctionsProbe?['available'] == true;
+
+  /// The last probe map (available, sdkInt, androidVersion, reason).
+  Map<dynamic, dynamic>? get appFunctionsProbe => _appFunctionsProbe;
+
+  /// Probes AppFunctions support without ever throwing.
+  Future<Map<dynamic, dynamic>> probeAppFunctions() async {
+    final cached = _appFunctionsProbe;
+    if (cached != null) return cached;
+    Map<dynamic, dynamic> probe;
+    try {
+      probe =
+          await _channel.invokeMethod<Map<dynamic, dynamic>>(
+            'appFunctionsProbe',
+          ) ??
+          const <dynamic, dynamic>{};
+    } on Object {
+      probe = const <dynamic, dynamic>{'available': false};
+    }
+    _appFunctionsProbe = probe;
+    return probe;
+  }
+
   /// Loads the cache and aliases, hooks package-change events, and starts
   /// the first native scan in the background.
   Future<void> initialize() async {

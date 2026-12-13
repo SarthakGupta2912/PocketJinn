@@ -212,6 +212,48 @@ object AppInventoryHelper {
         return total
     }
 
+    /// Rung 1 probe (Stage 11): AppFunctions needs Android 16 (API 36) and
+    /// EXECUTE_APP_FUNCTIONS, a privileged permission only authorized
+    /// system assistants receive (official docs: developer.android.com/ai/
+    /// appfunctions). A sideloaded app can only call its OWN functions even
+    /// there. This probe reports the honest answer for this device without
+    /// adding the experimental Jetpack dependency.
+    fun probeAppFunctions(context: Context): Map<String, Any?> {
+        val sdk = Build.VERSION.SDK_INT
+        if (sdk < 36) {
+            return mapOf(
+                "available" to false,
+                "sdkInt" to sdk,
+                "androidVersion" to (Build.VERSION.RELEASE ?: ""),
+                "reason" to "AppFunctions needs Android 16 or newer; this device is Android ${Build.VERSION.RELEASE ?: "?"} (API $sdk)",
+            )
+        }
+        val managerPresent = try {
+            Class.forName("android.app.appfunctions.AppFunctionManager")
+            true
+        } catch (error: Exception) {
+            false
+        }
+        val permitted = try {
+            context.checkSelfPermission("android.permission.EXECUTE_APP_FUNCTIONS") ==
+                PackageManager.PERMISSION_GRANTED
+        } catch (error: Exception) {
+            false
+        }
+        return mapOf(
+            "available" to managerPresent && permitted,
+            "sdkInt" to sdk,
+            "androidVersion" to (Build.VERSION.RELEASE ?: ""),
+            "reason" to when {
+                !managerPresent ->
+                    "AppFunctionManager is not present on this Android 16 build"
+                !permitted ->
+                    "EXECUTE_APP_FUNCTIONS is not granted to this app (system-assistant only)"
+                else -> "AppFunctions obtainable on this device"
+            },
+        )
+    }
+
     /// Transport kind of the active network, or "none"/"unknown".
     private fun networkType(context: Context): String {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
