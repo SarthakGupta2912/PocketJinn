@@ -31,7 +31,7 @@ The current application id is `com.Sarthak.pocket_jinn`.
 | 8 | Always-on assistant and broad tool abilities | Parts 1–3 implemented, device tested; screen-off/reboot checks pending |
 | 9 | Wake word, weather, maps and human-like voice | Implemented; wake retry and positive voice fixed; live wake rounds pending owner |
 | 10 | Phone knowledge: app inventory and per-app skills | Implemented; device tests mostly PASS (see TEST_REPORT_STAGE_10.md); locked-screen visual rounds pending owner |
-| 11 | Do tasks inside any app (capability ladder, agent, teach) | Implemented; scanner/contract/incognito verified live; agent + teach live rounds NOT VERIFIED (tablet locked) — see TEST_REPORT_STAGE_11.md |
+| 11 | Do tasks inside any app (capability ladder, agent, teach) | Implemented; scanner/contract/incognito and teach/replay verified live; open-ended agent live success still NOT VERIFIED — see TEST_REPORT_STAGE_11.md |
 
 ## What exists now
 
@@ -436,21 +436,35 @@ The current application id is `com.Sarthak.pocket_jinn`.
   deny list, audit log). docs/PLAY_POLICY_NOTES.md records that a public
   Play build will likely need to ship without Rung 4/5.
 - Verified live on the SM T865: scanner labels for Chrome, incognito,
-  contract discovery/dispatch/disappearance for Jinn Demo. Agent loop,
-  teach mode, live recipe replay and STOP timing are unit-tested with
-  fake screens but NOT VERIFIED live (tablet locked throughout) — see
+  contract discovery/dispatch/disappearance for Jinn Demo. Teach mode
+  and saved-recipe replay were verified live after the owner report
+  (Settings "find display settings by search" with typing, and a
+  tap-only "open display settings" flow). Open-ended agent loop live
+  success and STOP timing are still NOT VERIFIED — see
   TEST_REPORT_STAGE_11.md for the full table and the owner's try list.
 - Teach/replay robustness fix (owner report: teach recorded steps but
-  replay-verification failed): native teach locators are now enriched
-  from ancestors/descendants with the parent-child index path (clicked
-  containers often carry no text/id themselves); scrolls during teaching
-  are recorded and replay scrolls to find below-fold targets; keystroke
-  bursts merge into one type step and duplicate taps dedupe; the
-  expected final screen is captured from the real final observation
-  instead of guessed tap labels, and replay verification needs only one
-  expected text to remain; replay starts the app fresh (clear task) from
-  its home screen; screen-change waiting polls at 120 ms (1.5 s cap)
-  instead of 300 ms/3 s; risky-step confirmations time out after 30 s so
-  a locked screen can never wedge the loop. Unit-tested with fake
-  screens (merge/dedupe/scroll-recovery); live teach→replay still needs
-  one unlocked session with the owner.
+  replay-verification did not finish them, plus a red error screen after
+  Stop): native teach locators are enriched from ancestors/descendants
+  with the parent-child index path, and clicks that arrive without a
+  source node still record when they carry a label; scrolls during
+  teaching are recorded, layout-change trailing scrolls are dropped, and
+  replay scrolls for below-fold targets only for tap steps while skipping
+  scrolls whose next target is already visible; keystroke bursts merge
+  into one type step and duplicate taps dedupe; the typed value is not
+  used as the field's locator, and replay typing only targets editable
+  non-password fields (locator match first, then focused/only field);
+  description-only matches count as a strong locator (child TextView
+  clicks resolve to the clickable parent); the expected final screen
+  comes from the real final observation and needs 2 of up to 3 expected
+  texts when 2+ exist; replay starts the app fresh even from a deep
+  screen using a launch that works from the overlay, waits until the
+  taught app is the active window, and screen-change waiting settles
+  after 250 ms with a 1.8 s cap; Settings security safety uses the
+  window class plus selected-row text so normal Settings pages are not
+  falsely blocked; teach brings Jinn to the front before the parameter
+  dialog; both dialogs now use the stateful `AppPromptDialog` so text
+  controllers are not disposed during the close animation (fixes the
+  `_dependents.isEmpty` red screen); risky-step confirmations time out
+  after 30 s so a locked screen can never wedge the loop. Verified live
+  on the SM T865 with no Flutter exceptions in logcat; 197/197 tests
+  pass and `flutter analyze` is clean.

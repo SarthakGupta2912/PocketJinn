@@ -30,11 +30,11 @@ import '../screens/settings_screen.dart';
 import '../widgets/app_scaffold.dart';
 import '../widgets/app_text.dart';
 import '../widgets/app_button.dart';
-import '../widgets/app_text_field.dart';
 import '../widgets/app_icon_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_list_tile.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_prompt_dialog.dart';
 import '../widgets/brain_status_card.dart';
 import '../widgets/command_input_card.dart';
 import '../widgets/command_result_card.dart';
@@ -412,41 +412,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Asks for free text (teach-mode parameter naming).
   Future<String?> _askAgentText(String prompt) async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
+    final values = await showDialog<Map<String, String>>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        title: const AppText('Teach Jinn', role: AppTextRole.title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppText(prompt, role: AppTextRole.body),
-            AppTextField(
-              controller: controller,
-              hintText: 'Parameter name (blank keeps it fixed)',
-            ),
-          ],
-        ),
-        actions: [
-          AppButton(
-            label: 'Cancel',
-            isSecondary: true,
-            expand: false,
-            onPressed: () => Navigator.of(dialogContext).pop(),
-          ),
-          AppButton(
-            label: 'OK',
-            expand: false,
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
+      builder: (dialogContext) => AppPromptDialog(
+        title: 'Teach Jinn',
+        message: prompt,
+        fields: const [
+          AppPromptField(
+            key: 'value',
+            hint: 'Parameter name (blank keeps it fixed)',
           ),
         ],
       ),
     );
-    controller.dispose();
-    return result;
+    return values?['value'];
   }
 
   /// Opens the Stage 3B speech settings screen.

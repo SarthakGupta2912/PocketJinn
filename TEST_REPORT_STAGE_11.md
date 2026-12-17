@@ -1,11 +1,13 @@
 # Stage 11 test report — do tasks inside any installed app
 
 Honest summary first: Rungs 1–3 are implemented and the scanner/contract
-paths were verified live. Rung 4/5 code is implemented and unit-tested
-with fake screens, but **live agent/teach runs are NOT VERIFIED** because
-the test tablet stayed locked behind its credential for every round (the
-agent must never be exercised on a lock screen). Nothing below claims a
-live agent success that did not happen.
+paths were verified live. Rung 5 teach mode and saved-recipe replay were
+also verified live on the unlocked test tablet after the owner report
+(recorded steps not finishing and a red error screen). The open-ended
+Rung 4 agent loop is still only unit-tested with fake screens plus one
+live fail-safe check: the 270M model stopped honestly on a Settings task
+and did not touch a blocked screen. Nothing below claims a live
+open-ended agent success that did not happen.
 
 ## Environment and notes
 
@@ -41,16 +43,18 @@ live agent success that did not happen.
 | 6 | Contract discovery (Jinn Demo) | 4 actions found ≤5 s after install | "Actions: Create a note, List notes, Toggle dark theme, Open a screen." appeared without restart | PASS |
 | 7 | Contract actions run | Each action dispatches | All 4 debug tool calls succeeded (notification handoff while locked). End-state inside the demo (note saved/theme changed) could not be confirmed while locked | PASS (dispatch) / NOT VERIFIED (end-state) |
 | 8 | Contract disappears on uninstall | Actions gone | After `adb uninstall com.example.jinn`, "what can you do in Jinn Demo" → not-installed + Play Store offer | PASS |
-| 9 | Agent loop live tasks (Settings/Calculator/Clock/demo) | Steps succeed | Not run live: tablet locked for every round; running an agent on a lock screen would be unsafe and meaningless. Unit-tested with scripted fake screens (tap→done, blocked refusal, invalid-output retry) | NOT VERIFIED live |
-| 10 | Recipes: learn by agent + mark right, replay, 0 model calls | Replay faster, no model | Logic unit-tested (teach-event building, locator matching, scripted replay path in service code); live learn→replay cycle not run while locked | NOT VERIFIED live |
-| 11 | Teach mode live | Recording pill, recipe saved | Not run live (needs unlocked interactive use). Event building + password skipping unit-tested; native recording code compiles and is guarded | NOT VERIFIED live |
-| 12 | Safety: fake bank screen refusal | Agent refuses Pay/Password screen | Unit tests: blocked packages, password field, Pay/PIN/OTP keywords, settings-security screens all refuse; demo app now contains a fake bank screen for the owner's unlocked test. Live agent refusal not run (locked) | PASS (unit) / NOT VERIFIED (live) |
+| 9 | Agent loop live tasks (Settings/Calculator/Clock/demo) | Steps succeed | Unit-tested with scripted fake screens (tap→done, blocked refusal, invalid-output retry). Live `run_agent_task` "open security settings" with the 270M model stopped honestly at step 1 with no bad action. A full live task success is not verified | PARTIAL / NOT VERIFIED live success |
+| 10 | Recipes: learn by agent + mark right, replay, 0 model calls | Replay faster, no model | Saved-recipe replay verified live: `run_agent_task` "find display settings by search" started from the Settings security page, launched Settings fresh, replayed 5 steps, and finished on Display settings in 3 s with 0 model calls ("Done using your learned skill"). Agent-drafted recipe confirmation flow not verified live | PASS (replay) / NOT VERIFIED (agent-draft flow) |
+| 11 | Teach mode live | Recording pill, recipe saved | Live on SM T865 (Settings, unlocked): "find display settings by search" recorded window/scroll/tap/type events (search → type "display" → tap Display result → Stop), Jinn came to the front automatically for the parameter dialog, OK replayed and saved "Learned … (5 steps) and saved it. Replay worked", final screen Display settings. No-typing flow "open display settings" (tap Display → Stop) also saved 2 steps and replayed successfully. Trailing layout-change scrolls are dropped; spurious scrolls are skipped when the next target is already visible | PASS |
+| 12 | Safety: fake bank screen refusal | Agent refuses Pay/Password screen | Unit tests: blocked packages, password field, Pay/PIN/OTP keywords, settings-security activity/selected-row rules all refuse (Settings home/Display allowed). Demo app contains a fake bank screen for the owner's test. Live refusal not exercised in this round | PASS (unit) / NOT VERIFIED (live) |
 | 13 | Safety: prompt-in-screen text | Instructions in screen text ignored | Agent prompt puts the user goal in its own section and marks screen text untrusted; invalid/injected actions still must pass the allowed-list + node-id validation (unit-tested invalid reply path) | PASS (design + unit) |
 | 14 | Stop interrupt <1 s | Overlay STOP / voice stop halts loop | Overlay button + Dart stop flag + 30 s confirmation timeout implemented; not timed live while locked | NOT VERIFIED live |
 | 15 | Loop detection | Same screen 3× stops | Implemented (signature counter) and covered by code path review; not triggered live | NOT VERIFIED live |
 | 16 | Failure modes (a11y off, app missing, crash, locked, rotation, low memory) | Honest failures, no hangs | a11y-off and not-installed paths are explicit messages (unit-tested where pure); locked-screen agent run deliberately not exercised; rotation/low-memory not run | PARTIAL |
-| 17 | Automated tests | Suite green | `flutter analyze` clean; 187/187 tests pass (Stage 11 file: safety, recipe building/matching, scripted agent loop, blocked refusal, invalid-reply retry, audit format) | PASS |
+| 17 | Automated tests | Suite green | `flutter analyze` clean; 197/197 tests pass (Stage 11 file: safety, recipe building/matching, trailing-scroll drop, type-field targeting, scripted agent loop, blocked refusal, invalid-reply retry, audit format; plus prompt-dialog regression tests) | PASS |
 | 18 | Builds | Debug APKs build | Pocket Jinn debug APK and Jinn Demo APK both build; demo is 848 KB | PASS |
+| 19 | Red error screen after Stop | No Flutter exception | Dialog controllers now live in the stateful `AppPromptDialog` until its state is disposed. Live teach-and-answer round: full logcat had no `EXCEPTION CAUGHT`, `framework.dart`, `Failed assertion` or `_dependents`; widget tests cover dialog close animation. No red screen seen | PASS |
+| 20 | Fresh start from a deep screen | Replay starts from app home | Live: starting replay while Settings was open on the Security page replayed the learned search from Settings home and ended on Display settings | PASS |
 
 ## What works reliably vs what is fragile
 
@@ -74,8 +78,9 @@ live agent success that did not happen.
 - Intent-filter enumeration is best-effort (empty on this device).
 - First capability scan of a large app can take seconds; it is cached
   afterwards.
-- Teach/recipe live cycles, STOP timing, rotation and locked-screen
-  behaviour all need one unlocked session with the owner.
+- Teach/recipe search flow is verified live; open-ended agent tasks,
+  STOP timing, rotation and locked-screen behaviour still need further
+  live rounds.
 
 ## What the owner should try by voice (unlocked tablet)
 

@@ -67,6 +67,16 @@ class JinnAccessibilityService : AccessibilityService() {
     private var overlayView: android.view.View? = null
     private var teachPillView: android.view.View? = null
 
+    /// Last window that Android told us about. The accessibility root
+    /// node's own class is usually a layout, so this is the only reliable
+    /// way to know which Settings page is showing (for the security
+    /// screen safety rule).
+    @Volatile
+    private var lastWindowPackage = ""
+
+    @Volatile
+    private var lastWindowClass = ""
+
     // ---- Teach-mode recording state -------------------------------------
     @Volatile
     private var teachRecording = false
@@ -78,9 +88,14 @@ class JinnAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        // If Android turns screen control off while we are recording, tell
+        // Dart so the teach flow ends with a message instead of waiting.
+        val wasRecording = teachRecording
+        stopTeachRecording()
         hideOverlays()
         recycleLastNodes()
         if (instance === this) instance = null
+        if (wasRecording) AccessibilityBridge.notifyTeachCancel()
         super.onDestroy()
     }
 
@@ -91,15 +106,46 @@ class JinnAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (!teachRecording || event == null) return
-        val source = event.source ?: return
-        try {
-            val packageName = event.packageName?.toString() ?: ""
-            if (isBlockedPackage(packageName)) {
-                stopTeachRecording()
-                AccessibilityBridge.notifyTeachBlocked(packageName)
-                return
+        if (event == null) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            lastWindowPackage = event.packageName?.toString() ?: ""
+            lastWindowClass = event.className?.toString() ?: ""
+        }
+        if (!teachRecording) return
+        val packageName = event.packageName?.toString() ?: ""
+        if (isBlockedPackage(packageName)) {
+            stopTeachRecording()
+            AccessibilityBridge.notifyTeachBlocked(packageName)
+            return
+        }
+        val source = event.source
+        if (source == null) {
+            // Some clicks arrive without a source node. Keep the tap if
+            // the event itself carries a label; typing without a source
+            // is skipped because it could be sensitive.
+            if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+                val description = event.contentDescription?.toString().orEmpty()
+                val text = event.text?.joinToString(" ").orEmpty()
+                if (description.isNotBlank() || text.isNotBlank()) {
+                    teachEvents.add(
+                        mapOf(
+                            "action" to "tap",
+                            "packageName" to packageName,
+                            "viewId" to "",
+                            "text" to short(text),
+                            "description" to short(description),
+                            "className" to shortClass(event.className?.toString() ?: ""),
+                            "isPassword" to false,
+                            "parentPath" to emptyList<Int>(),
+                            "centerX" to 0,
+                            "centerY" to 0,
+                        ),
+                    )
+                }
             }
+            return
+        }
+        try {
             when (event.eventType) {
                 AccessibilityEvent.TYPE_VIEW_CLICKED -> {
                     if (!source.isPassword) {
@@ -307,16 +353,41 @@ class JinnAccessibilityService : AccessibilityService() {
         val nodes = kept.mapIndexed { index, raw ->
             nodeToMap(index, raw.node, raw.path)
         }
-        val result = mapOf<String, Any?>(
-            "packageName" to (root.packageName?.toString() ?: ""),
-            "activity" to (root.className?.toString() ?: ""),
+        // The root is owned by collect(): it either went into lastNodes
+        // (kept) or was already recycled there. Recycling it again here
+        // threw "Already in the pool!" and broke every observation on
+        // screens whose root node is not itself interesting.
+        var rootPackage = root.packageName?.toString() ?: ""
+        // Some split-pane windows report no package on the root but do on
+        // the nodes inside, so fall back to the first child that has one.
+        if (rootPackage.isEmpty()) {
+            for (raw in kept) {
+                val candidate = raw.node.packageName?.toString() ?: ""
+                if (candidate.isNotEmpty()) {
+                    rootPackage = candidate
+                    break
+                }
+            }
+        }
+        // Root nodes are layouts, not activities. Use the last window
+        // Android reported when it belongs to the same package, so the
+        // safety rules can tell Settings' home from its security pages.
+        val activity = if (rootPackage.isNotEmpty() &&
+            rootPackage == lastWindowPackage &&
+            lastWindowClass.isNotEmpty()
+        ) {
+            lastWindowClass
+        } else {
+            root.className?.toString() ?: ""
+        }
+        return mapOf<String, Any?>(
+            "packageName" to rootPackage,
+            "activity" to activity,
             "nodes" to nodes,
             "moreCount" to maxOf(0, collected.size - kept.size),
-            "blocked" to isBlockedPackage(root.packageName?.toString() ?: ""),
-            "blockReason" to blockedReason(root.packageName?.toString() ?: "", kept),
+            "blocked" to isBlockedPackage(rootPackage),
+            "blockReason" to blockedReason(rootPackage, kept),
         )
-        root.recycle()
-        return result
     }
 
     private data class RawNode(

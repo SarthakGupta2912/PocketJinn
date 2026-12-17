@@ -155,7 +155,11 @@ class RecipeService extends ChangeNotifier {
       }
       final locator = NodeLocator(
         viewId: event['viewId']?.toString() ?? '',
-        text: text,
+        // For typing, the event's text is the value the user entered,
+        // not a label of the field. Using it to find the field on replay
+        // matches other views that happen to show the same word (search
+        // history chips, result rows) instead of the empty input box.
+        text: kind == 'type' ? '' : text,
         description: event['description']?.toString() ?? '',
         className: event['className']?.toString() ?? '',
         parentPath: path,
@@ -205,6 +209,15 @@ class RecipeService extends ChangeNotifier {
         ),
       );
     }
+    // Android reports a scroll when panes re-layout after the last tap
+    // (Settings does this). Replaying it scrolls away from the learned
+    // end screen and hides the labels that verify the skill worked, so
+    // drop trailing scrolls unless the skill is only scrolling.
+    while (steps.length > 1 &&
+        steps.last.action == 'scroll' &&
+        steps.take(steps.length - 1).any((step) => step.action != 'scroll')) {
+      steps.removeLast();
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final signature =
         finalSignature ??
@@ -248,16 +261,23 @@ class RecipeService extends ChangeNotifier {
           locator.viewId.endsWith('/${node.viewId}')) {
         score += 25;
       }
+      // A text box's text is whatever the user typed, not a label of the
+      // control. Matching it made replay tap the search box again
+      // instead of the result row that had the same word.
       if (locator.text.isNotEmpty &&
+          !node.editable &&
           node.text.toLowerCase() == locator.text.toLowerCase()) {
         score += 30;
       }
+      // A matching spoken/accessibility label is enough on its own: the
+      // click event often reports a child TextView while the visible
+      // node is its clickable Button parent with the same description.
       if (locator.description.isNotEmpty &&
           node.description.toLowerCase() == locator.description.toLowerCase()) {
-        score += 20;
+        score += 30;
       }
       if (locator.className.isNotEmpty && node.role == locator.className) {
-        score += 10;
+        score += 15;
       }
       if (_samePath(node.parentPath, locator.parentPath) &&
           locator.parentPath.isNotEmpty) {

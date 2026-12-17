@@ -728,15 +728,42 @@ class AgentLoopService extends ChangeNotifier {
             'Note: the app was updated since this was learned, so it may '
             'not work. ';
       }
+      if (kDebugMode) {
+        debugPrint(
+          'Replay ${recipe.packageName} app=${app?.label ?? "?"} '
+          'steps=${recipe.steps.length}',
+        );
+      }
+      try {
+        await _channel.invokeMethod<void>('showAgentOverlay', {
+          'text': 'Jinn is controlling your phone — STOP',
+        });
+      } on Object {
+        // Overlay is a safety extra; replay still works without it.
+      }
       if (app != null) {
+        // Fresh task: replay must start from the app's home screen, not
+        // wherever the user left it (often the taught end screen). The
+        // overlay lets us launch directly even when Jinn is in the
+        // background; otherwise fall back to the normal open helper.
+        var launched = false;
         try {
-          // Fresh task: replay must start from the app's home screen,
-          // not wherever the user left it (often the taught end screen).
-          await inventory.openApp(app, freshStart: true);
-          await Future<void>.delayed(const Duration(milliseconds: 700));
+          launched =
+              await _channel.invokeMethod<bool>('launchAppFresh', {
+                'packageName': recipe.packageName,
+              }) ??
+              false;
         } on Object {
-          // Locked-device notification handoff is fine to proceed from.
+          launched = false;
         }
+        if (!launched) {
+          try {
+            await inventory.openApp(app, freshStart: true);
+          } on Object {
+            // Locked-device notification handoff is fine to proceed from.
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 700));
       }
       for (var i = 0; i < recipe.steps.length; i++) {
         if (_stopRequested) {
@@ -751,6 +778,17 @@ class AgentLoopService extends ChangeNotifier {
         }
         final step = recipe.steps[i];
         var observation = await observe();
+        // A transition (app launching, search opening, keyboard sliding
+        // in) can briefly leave us with a window from another package or
+        // none at all. Wait for the taught app to be the active window.
+        var settleTries = 0;
+        while (observation != null &&
+            !_isRecipeScreen(observation, recipe.packageName) &&
+            settleTries < 8) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+          observation = await observe();
+          settleTries++;
+        }
         if (observation == null) {
           return AgentRunResult(
             success: false,
@@ -771,14 +809,39 @@ class AgentLoopService extends ChangeNotifier {
             failedStep: i,
           );
         }
+        // Teaching records a scroll event whenever Android lays a list
+        // out, even when the user did not scroll (Settings switching
+        // panes does this). Replaying that scroll would hide a button
+        // that is already on screen, so skip scrolls whose next target
+        // is visible right now.
+        if (step.action == 'scroll') {
+          final nextLocator = _nextLocatorAfter(recipe.steps, i);
+          if (nextLocator != null &&
+              RecipeService.findNode(observation.nodes, nextLocator) != null) {
+            if (kDebugMode) {
+              debugPrint(
+                'Replay skips scroll ${i + 1}: next target is already visible',
+              );
+            }
+            continue;
+          }
+        }
         AgentNode? node;
         if (step.locator != null) {
-          node = RecipeService.findNode(observation.nodes, step.locator!);
+          if (step.action == 'type') {
+            // Typing goes into a real text box, never a wrapper view or a
+            // row that happens to show the typed word.
+            node = _typeTarget(observation.nodes, step.locator!);
+          } else {
+            node = RecipeService.findNode(observation.nodes, step.locator!);
+          }
           // The target may simply be below the fold (the user scrolled
           // while teaching, or the list starts higher now): scroll down
-          // and look again before giving up on this step.
+          // and look again before giving up on this step. Text boxes are
+          // already on screen when typing starts, so never scroll for them.
           var scrolls = 0;
           while (node == null &&
+              step.action != 'type' &&
               scrolls < 3 &&
               observation!.nodes.any((n) => n.scrollable)) {
             final moved = await performAction({
@@ -793,6 +856,14 @@ class AgentLoopService extends ChangeNotifier {
             scrolls++;
           }
           if (node == null) {
+            if (kDebugMode) {
+              debugPrint(
+                'Replay step ${i + 1} not found: '
+                '${_summarizeRecipeStep(step)} on '
+                '${observation?.packageName} (${observation?.nodes.length ?? 0} '
+                'nodes)',
+              );
+            }
             return AgentRunResult(
               success: false,
               message:
@@ -812,6 +883,13 @@ class AgentLoopService extends ChangeNotifier {
           if (step.action == 'scroll') 'direction': step.direction,
         };
         final ok = await performAction(request);
+        if (kDebugMode) {
+          final target = node == null
+              ? 'no node'
+              : 'node ${node.id} ${node.role} '
+                    'id=${node.viewIdFull} path=${node.parentPath}';
+          debugPrint('Replay step ${i + 1} ${step.action}: $target ok=$ok');
+        }
         final description = _describeAction({
           'action': step.action,
           'text': step.text,
@@ -843,16 +921,20 @@ class AgentLoopService extends ChangeNotifier {
         observation = await _waitForChange(observation!.signature);
         final expected = step.expected;
         if (expected != null && observation != null) {
-          // At least one expected text must still be visible. Requiring
-          // all of them failed real replays: list screens shift one row
-          // and the taught tap labels leave the screen by design.
+          // The final screen signature was captured at teach stop, so its
+          // labels are still there when replay ends on the same screen.
+          // Requiring all of them is too strict (a small shift can hide
+          // one), but one shared word like "Display" also appears on the
+          // search page, so ask for two when there are two or more.
+          final texts = expected.keyTexts;
+          final matches = texts
+              .where((text) => _observationContains(observation!, text))
+              .length;
+          final needed = texts.length >= 2 ? 2 : texts.length;
           final mismatch =
               (expected.packageName.isNotEmpty &&
                   observation.packageName != expected.packageName) ||
-              (expected.keyTexts.isNotEmpty &&
-                  !expected.keyTexts.any(
-                    (text) => _observationContains(observation!, text),
-                  ));
+              matches < needed;
           if (mismatch) {
             return AgentRunResult(
               success: false,
@@ -894,10 +976,23 @@ class AgentLoopService extends ChangeNotifier {
         rung: 3,
       );
     } finally {
+      try {
+        await _channel.invokeMethod<void>('hideAgentOverlay');
+      } on Object {
+        // Already gone.
+      }
       _running = false;
       phase = phase == AgentPhase.acting ? AgentPhase.idle : phase;
       _notify();
     }
+  }
+
+  /// True when the observation belongs to the taught app.
+  bool _isRecipeScreen(AgentObservation observation, String packageName) {
+    final active = observation.packageName;
+    if (packageName.isEmpty) return true;
+    if (active.isEmpty) return false;
+    return active == packageName || active.startsWith('$packageName.');
   }
 
   /// Teach mode (Rung 5): records the user's own taps/typing until they
@@ -920,7 +1015,14 @@ class AgentLoopService extends ChangeNotifier {
         rung: 5,
       );
     }
-    final initial = await observe();
+    AgentObservation? initial;
+    try {
+      initial = await observe();
+    } on Object {
+      // A screen that cannot be read yet is fine: teaching still works,
+      // and the final screen is captured again when the user stops.
+      initial = null;
+    }
     if (initial != null) {
       final blocked = _blockedReason(initial);
       if (blocked != null) {
@@ -938,9 +1040,14 @@ class AgentLoopService extends ChangeNotifier {
       await _channel.invokeMethod<void>('startTeach');
     } on Object catch (error) {
       _running = false;
+      _teachCompleter = null;
+      phase = AgentPhase.failed;
+      _notify();
       return AgentRunResult(
         success: false,
-        message: 'Teaching could not start: $error',
+        message:
+            'Teaching could not start. Check that screen control is on and '
+            'try again ($error).',
         rung: 5,
       );
     }
@@ -976,23 +1083,40 @@ class AgentLoopService extends ChangeNotifier {
         for (final entry in rawEvents)
           if (entry is Map) entry,
       ];
-      final app = inventory.apps
-          .where(
-            (candidate) =>
-                candidate.packageName == (initial?.packageName ?? ''),
-          )
-          .firstOrNull;
       // Signature from the screen as it is NOW (teach stop), not from
       // tap labels that may be gone from the final screen.
       final finalObservation = await observe();
+      // Teaching starts while Jinn is on screen, then the user switches
+      // to the app they want to teach. The recipe belongs to THAT app,
+      // not to Jinn itself.
+      final taughtPackage = _taughtPackage(
+        initial: initial,
+        events: events,
+        finalObservation: finalObservation,
+      );
+      final app = inventory.apps
+          .where((candidate) => candidate.packageName == taughtPackage)
+          .firstOrNull;
+      if (kDebugMode) {
+        debugPrint(
+          'Teach events (${events.length}): '
+          '${events.map(_summarizeTeachEvent).join(' | ')}',
+        );
+      }
       var recipe = RecipeService.buildFromTeachEvents(
         events: events,
         taskName: task,
-        packageName: initial?.packageName ?? '',
+        packageName: taughtPackage,
         appLabel: app?.label ?? '',
         versionName: app?.versionName ?? '',
         finalSignature: finalObservation?.toSignature(),
       );
+      if (kDebugMode) {
+        debugPrint(
+          'Taught recipe ${recipe.packageName}: '
+          '${recipe.steps.map(_summarizeRecipeStep).join(' > ')}',
+        );
+      }
       if (recipe.steps.isEmpty) {
         _running = false;
         phase = AgentPhase.failed;
@@ -1004,6 +1128,18 @@ class AgentLoopService extends ChangeNotifier {
         );
       }
       // Turn typed values into named parameters when the user wants to.
+      // The question is a Flutter dialog inside Jinn, so bring Jinn back
+      // to the screen first; otherwise the dialog waits unseen in the
+      // background while the taught app stays in front.
+      if (recipe.steps.any((step) => step.action == 'type')) {
+        try {
+          await _channel.invokeMethod<void>('bringToFront');
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+        } on Object {
+          // If the app cannot come forward, the dialog still waits in the
+          // background and the user can open Jinn to answer it.
+        }
+      }
       final literalValues = <String, String>{};
       final parameterNames = <String>[];
       final newSteps = <RecipeStep>[];
@@ -1014,11 +1150,8 @@ class AgentLoopService extends ChangeNotifier {
           continue;
         }
         typedCount++;
-        final label = step.locator?.description.isNotEmpty == true
-            ? step.locator!.description
-            : (step.locator?.text.isNotEmpty == true
-                  ? step.locator!.text
-                  : 'value $typedCount');
+        final description = step.locator?.description ?? '';
+        final label = description.isNotEmpty ? description : 'a text box';
         final answer = await onAskText?.call(
           'You typed "${step.text}" into $label. Leave blank to keep it '
           'fixed in this skill, or type a parameter name for it:',
@@ -1103,6 +1236,78 @@ class AgentLoopService extends ChangeNotifier {
     }
   }
 
+  /// Picks the app the user actually demonstrated in, skipping Jinn itself.
+  String _taughtPackage({
+    required AgentObservation? initial,
+    required List<Map<dynamic, dynamic>> events,
+    required AgentObservation? finalObservation,
+  }) {
+    const ownPackage = 'com.Sarthak.pocket_jinn';
+    final finalPackage = finalObservation?.packageName ?? '';
+    if (finalPackage.isNotEmpty && finalPackage != ownPackage) {
+      return finalPackage;
+    }
+    for (final event in events.reversed) {
+      final kind = event['action']?.toString() ?? '';
+      if (kind != 'tap' &&
+          kind != 'type' &&
+          kind != 'scroll' &&
+          kind != 'window') {
+        continue;
+      }
+      final packageName = event['packageName']?.toString() ?? '';
+      if (packageName.isNotEmpty && packageName != ownPackage) {
+        return packageName;
+      }
+    }
+    final initialPackage = initial?.packageName ?? '';
+    return initialPackage == ownPackage ? '' : initialPackage;
+  }
+
+  /// Short debug description of one recorded teach event.
+  String _summarizeTeachEvent(Map<dynamic, dynamic> event) {
+    final kind = event['action']?.toString() ?? '';
+    final packageName = event['packageName']?.toString() ?? '';
+    final viewId = event['viewId']?.toString() ?? '';
+    final text = (event['text']?.toString() ?? '').replaceAll('\n', ' ');
+    final description = event['description']?.toString() ?? '';
+    return '$kind@$packageName[$viewId|$text|$description]';
+  }
+
+  /// Locator of the next real action after a scroll, if any.
+  NodeLocator? _nextLocatorAfter(List<RecipeStep> steps, int index) {
+    for (var j = index + 1; j < steps.length; j++) {
+      final next = steps[j];
+      if (next.action == 'scroll') continue;
+      return next.locator;
+    }
+    return null;
+  }
+
+  /// Editable text field to type into: the best locator match among the
+  /// fields, otherwise the focused field, otherwise the only field.
+  AgentNode? _typeTarget(List<AgentNode> nodes, NodeLocator locator) {
+    final fields = nodes
+        .where((node) => node.editable && !node.password)
+        .toList();
+    if (fields.isEmpty) return null;
+    final matched = RecipeService.findNode(fields, locator);
+    if (matched != null) return matched;
+    for (final field in fields) {
+      if (field.focused) return field;
+    }
+    return fields.length == 1 ? fields.first : null;
+  }
+
+  /// Short debug description of one built recipe step.
+  String _summarizeRecipeStep(RecipeStep step) {
+    final locator = step.locator;
+    if (locator == null) return step.action;
+    return '${step.action}(${locator.viewId}|${locator.text}|'
+        '${locator.description}|class=${locator.className}|'
+        'path=${locator.parentPath})';
+  }
+
   /// Best matching learned recipe for a spoken task in one package.
   Future<Recipe?> findRecipeForTask(String packageName, String task) async {
     final service = recipes;
@@ -1113,11 +1318,10 @@ class AgentLoopService extends ChangeNotifier {
     for (final recipe in service.forPackage(packageName)) {
       var score = 0;
       if (recipe.taskName.toLowerCase() == task.toLowerCase()) score = 100;
-      final taskWords = task.toLowerCase().split(RegExp(r'\s+')).toSet();
-      final recipeWords = recipe.taskName
-          .toLowerCase()
-          .split(RegExp(r'\s+'))
-          .toSet();
+      final taskWords = _taskWords(task);
+      final recipeWords = _taskWords(recipe.taskName);
+      // Words like "settings" or "open" appear in almost every request;
+      // sharing only those must not replay a different learned skill.
       score += taskWords.intersection(recipeWords).length * 10;
       if (score > bestScore) {
         bestScore = score;
@@ -1125,6 +1329,40 @@ class AgentLoopService extends ChangeNotifier {
       }
     }
     return bestScore >= 10 ? best : null;
+  }
+
+  /// Meaningful lowercase words of a task name, without filler words.
+  Set<String> _taskWords(String task) {
+    const filler = {
+      'a',
+      'an',
+      'and',
+      'app',
+      'apps',
+      'by',
+      'do',
+      'for',
+      'in',
+      'me',
+      'my',
+      'of',
+      'on',
+      'open',
+      'or',
+      'phone',
+      'please',
+      'run',
+      'settings',
+      'start',
+      'the',
+      'to',
+      'use',
+    };
+    return task
+        .toLowerCase()
+        .split(RegExp(r'[^a-z0-9]+'))
+        .where((word) => word.isNotEmpty && !filler.contains(word))
+        .toSet();
   }
 
   Future<void> _handleNativeCall(MethodCall call) async {
@@ -1304,19 +1542,35 @@ class AgentLoopService extends ChangeNotifier {
   }
 
   /// Waits until the screen signature changes. Polls fast (120 ms) with
-  /// a 1.5 s cap: real transitions land in a few hundred ms, and polling
-  /// observation is cheap compared to model calls.
+  /// a short cap: real transitions land in a few hundred ms, and polling
+  /// observation is cheap compared to model calls. After a change is
+  /// seen, it also waits until the screen stops changing for 250 ms, so
+  /// async results (like search hits appearing after typing) are ready
+  /// before the next step looks for its target.
   Future<AgentObservation?> _waitForChange(String previousSignature) async {
     AgentObservation? latest;
-    final deadline = DateTime.now().add(const Duration(milliseconds: 1500));
+    final deadline = DateTime.now().add(const Duration(milliseconds: 1800));
+    DateTime? stableSince;
+    String? currentSignature;
     while (DateTime.now().isBefore(deadline)) {
       await Future<void>.delayed(const Duration(milliseconds: 120));
       latest = await observe();
       if (latest == null) return null;
-      if (latest.blocked || latest.signature != previousSignature) {
+      if (latest.blocked || _stopRequested) return latest;
+      if (stableSince == null) {
+        if (latest.signature != previousSignature) {
+          stableSince = DateTime.now();
+          currentSignature = latest.signature;
+        }
+        continue;
+      }
+      if (latest.signature != currentSignature) {
+        stableSince = DateTime.now();
+        currentSignature = latest.signature;
+      } else if (DateTime.now().difference(stableSince) >=
+          const Duration(milliseconds: 250)) {
         return latest;
       }
-      if (_stopRequested) return latest;
     }
     return latest;
   }
@@ -1327,15 +1581,26 @@ class AgentLoopService extends ChangeNotifier {
           ? observation.blockReason
           : 'That screen is blocked for safety, so I stopped.';
     }
-    return blockedScreenReason(
+    final reason = blockedScreenReason(
       packageName: observation.packageName,
       activity: observation.activity,
       texts: [
         for (final node in observation.nodes) ...[node.text, node.description],
       ],
+      selectedTexts: [
+        for (final node in observation.nodes)
+          if (node.selected) ...[node.text, node.description],
+      ],
       hasPasswordField: observation.nodes.any((node) => node.password),
       denyList: _denyList,
     );
+    if (reason != null && kDebugMode) {
+      debugPrint(
+        'Blocked screen ${observation.packageName} '
+        '(${observation.activity}): $reason',
+      );
+    }
+    return reason;
   }
 
   RecipeStep _recordedStep(Map<String, dynamic> action, AgentNode? target) {

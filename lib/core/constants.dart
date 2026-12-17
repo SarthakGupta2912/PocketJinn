@@ -89,8 +89,7 @@ const String androidToolsChannelName = 'com.Sarthak.pocket_jinn/android_tools';
 const String appInventoryChannelName = 'com.Sarthak.pocket_jinn/app_inventory';
 
 /// Channel used by the accessibility agent loop (Stage 11).
-const String accessibilityChannelName =
-    'com.Sarthak.pocket_jinn/accessibility';
+const String accessibilityChannelName = 'com.Sarthak.pocket_jinn/accessibility';
 
 /// Channel used by native code to send debug broadcast events to Dart.
 const String debugCallbackChannelName =

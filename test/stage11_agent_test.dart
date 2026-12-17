@@ -156,6 +156,78 @@ void main() {
       );
     });
 
+    test('Settings home is allowed even with security rows on screen', () {
+      final deny = AgentDenyListStore();
+      expect(
+        blockedScreenReason(
+          packageName: 'com.android.settings',
+          activity: 'com.android.settings.Settings',
+          texts: const [
+            'Settings',
+            'Connections',
+            'Display',
+            'Lock screen',
+            'Screen lock type',
+            'Biometrics and security',
+            'Face recognition • Fingerprints',
+          ],
+          hasPasswordField: false,
+          denyList: deny,
+        ),
+        isNull,
+      );
+      expect(
+        blockedScreenReason(
+          packageName: 'com.android.settings',
+          activity: r'com.android.settings.Settings$DisplaySettingsActivity',
+          texts: const ['Display', 'Lock screen', 'Biometrics and security'],
+          hasPasswordField: false,
+          denyList: deny,
+          selectedTexts: const ['Display'],
+        ),
+        isNull,
+      );
+    });
+
+    test('Settings security and lock-screen pages are refused', () {
+      final deny = AgentDenyListStore();
+      expect(
+        blockedScreenReason(
+          packageName: 'com.android.settings',
+          activity: r'com.android.settings.Settings$LockScreenSettingsActivity',
+          texts: const ['Lock screen', 'Screen lock type'],
+          hasPasswordField: false,
+          denyList: deny,
+        ),
+        contains('security'),
+      );
+      expect(
+        blockedScreenReason(
+          packageName: 'com.android.settings',
+          activity:
+              r'com.android.settings.Settings'
+              r'$BiometricsSecurityDashboardActivity',
+          texts: const ['Biometrics and security'],
+          hasPasswordField: false,
+          denyList: deny,
+        ),
+        contains('security'),
+      );
+      // Fallback when the window class is not an activity name: the
+      // highlighted Settings row still tells us the page.
+      expect(
+        blockedScreenReason(
+          packageName: 'com.android.settings',
+          activity: 'android.widget.FrameLayout',
+          texts: const ['Lock screen', 'Biometrics and security'],
+          hasPasswordField: false,
+          denyList: deny,
+          selectedTexts: const ['Biometrics and security'],
+        ),
+        contains('security'),
+      );
+    });
+
     test('risky action words need confirmation', () {
       expect(isRiskyActionText('Send message'), isTrue);
       expect(isRiskyActionText('Delete photo'), isTrue);
@@ -216,6 +288,10 @@ void main() {
       expect(recipe.steps[0].action, 'tap');
       expect(recipe.steps[1].action, 'type');
       expect(recipe.steps[1].locator!.viewId, contains('title'));
+      // The typed value is the step text, not part of the locator, so
+      // replay cannot mistake a result row with the same word for the box.
+      expect(recipe.steps[1].locator!.text, isEmpty);
+      expect(recipe.steps[1].text, 'Shopping');
       expect(recipe.steps.last.expected!.activity, 'Done');
       expect(recipe.toJson()['taskName'], 'add a shopping note');
     });
@@ -261,6 +337,28 @@ void main() {
       expect(recipe.steps.last.expected!.activity, 'Done');
     });
 
+    test('drops the layout-change scroll recorded after the last tap', () {
+      final recipe = RecipeService.buildFromTeachEvents(
+        events: [
+          const {
+            'action': 'tap',
+            'viewId': 'com.example.jinn:id/add',
+            'text': 'Add note',
+            'className': 'Button',
+          },
+          const {'action': 'scroll', 'direction': 'down'},
+          const {'action': 'window', 'packageName': 'com.example.jinn'},
+          const {'action': 'scroll', 'direction': 'down'},
+        ],
+        taskName: 'add a note',
+        packageName: 'com.example.jinn',
+        appLabel: 'Jinn Demo',
+        versionName: '1.0',
+      );
+      expect(recipe.steps.map((s) => s.action), ['tap']);
+      expect(recipe.steps.last.expected, isNotNull);
+    });
+
     test('locator matching prefers semantic hints over position', () {
       final nodes = [
         node(0, 'Cancel', viewId: 'com.example:id/cancel', path: [0, 0]),
@@ -289,6 +387,50 @@ void main() {
         const NodeLocator(viewId: 'other.pkg:id/save', className: 'Button'),
       );
       expect(suffix?.id, 1);
+      // A click may arrive from a child TextView while the screen only
+      // exposes the clickable Button parent by its description.
+      final descriptionNodes = [
+        const AgentNode(
+          id: 0,
+          role: 'Button',
+          className: 'android.widget.Button',
+          description: 'Search settings',
+          clickable: true,
+          parentPath: [0, 1, 1],
+        ),
+      ];
+      expect(
+        RecipeService.findNode(
+          descriptionNodes,
+          const NodeLocator(
+            text: 'Search settings',
+            description: 'Search settings',
+            className: 'TextView',
+          ),
+        )?.id,
+        0,
+      );
+      // A typed value in a text box is not a label: tapping "Display"
+      // must pick the result row, not the search box showing "display".
+      final searchNodes = [
+        const AgentNode(
+          id: 0,
+          role: 'AutoCompleteTextView',
+          className: 'android.widget.AutoCompleteTextView',
+          text: 'display',
+          editable: true,
+          clickable: true,
+          parentPath: [0, 1, 1],
+        ),
+        node(1, 'Display', role: 'LinearLayout', path: [0, 3, 4]),
+      ];
+      expect(
+        RecipeService.findNode(
+          searchNodes,
+          const NodeLocator(text: 'Display', className: 'LinearLayout'),
+        )?.id,
+        1,
+      );
     });
 
     test('replay scrolls to find a below-fold target', () async {
@@ -335,6 +477,158 @@ void main() {
         containsAll(['scroll', 'tap']),
       );
     });
+
+    test(
+      'replay skips a recorded scroll when the next target is visible',
+      () async {
+        final inventory = MiniInventory([
+          InstalledApp(
+            label: 'Jinn Demo',
+            packageName: 'com.example.jinn',
+            versionName: '1.0',
+            firstInstallTime: DateTime(2026),
+            lastUpdateTime: DateTime(2026),
+          ),
+        ]);
+        final agent = FakeAgent(
+          inventory: inventory,
+          replies: ['{"action":"done"}'],
+        );
+        // Settings-style layout change: the pane switch reported a scroll
+        // event while teaching, but the Dark button is already visible.
+        agent.screens.add(
+          screen('com.example.jinn', 'Display', [
+            node(0, 'Dark', viewId: 'com.example.jinn:id/dark'),
+          ]),
+        );
+        final recipe = Recipe(
+          id: 'test-skip-scroll',
+          taskName: 'choose dark mode',
+          packageName: 'com.example.jinn',
+          appLabel: 'Jinn Demo',
+          versionName: '1.0',
+          steps: const [
+            RecipeStep(action: 'scroll', direction: 'down'),
+            RecipeStep(
+              action: 'tap',
+              locator: NodeLocator(text: 'Dark'),
+            ),
+          ],
+        );
+        final result = await agent.replayRecipe(recipe);
+        expect(result.success, isTrue, reason: result.message);
+        expect(agent.performed.map((r) => r['action']), ['tap']);
+      },
+    );
+
+    test('replay typing lands in the text field, not a matching row', () async {
+      final inventory = MiniInventory([
+        InstalledApp(
+          label: 'Jinn Demo',
+          packageName: 'com.example.jinn',
+          versionName: '1.0',
+          firstInstallTime: DateTime(2026),
+          lastUpdateTime: DateTime(2026),
+        ),
+      ]);
+      final agent = FakeAgent(
+        inventory: inventory,
+        replies: ['{"action":"done"}'],
+      );
+      agent.screens.add(
+        screen('com.android.settings', 'Search', [
+          node(0, 'Display', path: [0, 3, 4]),
+          AgentNode(
+            id: 1,
+            role: 'EditText',
+            className: 'android.widget.EditText',
+            viewId: 'search_src_text',
+            viewIdFull: 'com.android.settings.intelligence:id/search_src_text',
+            editable: true,
+            focused: true,
+            parentPath: const [0, 1, 1],
+          ),
+        ]),
+      );
+      final recipe = Recipe(
+        id: 'test-type-field',
+        taskName: 'search display settings',
+        packageName: 'com.android.settings',
+        appLabel: 'Settings',
+        versionName: '12',
+        steps: const [
+          RecipeStep(
+            action: 'type',
+            locator: NodeLocator(parentPath: [0, 1, 1]),
+            text: 'display',
+          ),
+        ],
+      );
+      final result = await agent.replayRecipe(recipe);
+      expect(result.success, isTrue, reason: result.message);
+      expect(agent.performed.single['action'], 'type');
+      expect(agent.performed.single['nodeId'], 1);
+      expect(agent.performed.single['text'], 'display');
+    });
+
+    test(
+      'replay typing ignores a wrapper view that looks like the box',
+      () async {
+        final inventory = MiniInventory([
+          InstalledApp(
+            label: 'Jinn Demo',
+            packageName: 'com.example.jinn',
+            versionName: '1.0',
+            firstInstallTime: DateTime(2026),
+            lastUpdateTime: DateTime(2026),
+          ),
+        ]);
+        final agent = FakeAgent(
+          inventory: inventory,
+          replies: ['{"action":"done"}'],
+        );
+        agent.screens.add(
+          screen('com.android.settings', 'Search', [
+            const AgentNode(
+              id: 0,
+              role: 'LinearLayoutCompat',
+              className: 'androidx.appcompat.widget.LinearLayoutCompat',
+              clickable: true,
+              parentPath: [0, 1, 1],
+            ),
+            AgentNode(
+              id: 1,
+              role: 'AutoCompleteTextView',
+              className: 'android.widget.AutoCompleteTextView',
+              editable: true,
+              focused: true,
+              parentPath: [0, 1, 1],
+            ),
+          ]),
+        );
+        final recipe = Recipe(
+          id: 'test-type-wrapper',
+          taskName: 'search display settings',
+          packageName: 'com.android.settings',
+          appLabel: 'Settings',
+          versionName: '12',
+          steps: const [
+            RecipeStep(
+              action: 'type',
+              locator: NodeLocator(
+                className: 'LinearLayoutCompat',
+                parentPath: [0, 1, 1],
+              ),
+              text: 'display',
+            ),
+          ],
+        );
+        final result = await agent.replayRecipe(recipe);
+        expect(result.success, isTrue, reason: result.message);
+        expect(agent.performed.single['nodeId'], 1);
+        expect(agent.performed.single['text'], 'display');
+      },
+    );
   });
 
   group('agent loop with a scripted fake screen', () {

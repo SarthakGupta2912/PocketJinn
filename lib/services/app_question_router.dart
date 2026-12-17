@@ -526,7 +526,9 @@ ToolCall? routeAppCommand(String command) {
       arguments: {'goal': bare, 'app': _cleanName(match.group(2)!)},
     );
   }
-  match = RegExp(r"^(?:do|finish|complete)\s+(.+?)\s+(?:in|on)\s+(.+)$").firstMatch(bare);
+  match = RegExp(
+    r"^(?:do|finish|complete)\s+(.+?)\s+(?:in|on)\s+(.+)$",
+  ).firstMatch(bare);
   if (match != null) {
     return ToolCall(
       tool: 'run_agent_task',

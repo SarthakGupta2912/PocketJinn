@@ -26,6 +26,28 @@ const Set<String> blockedAppPackages = {
   'com.azure.authenticator',
 };
 
+/// Settings window classes that mean a security, lock-screen or privacy
+/// page. Matching visible text alone is not safe: on tablets the main
+/// Settings list keeps "Lock screen" and "Biometrics and security" in its
+/// left pane on every page, so text matching would block all of Settings.
+const List<String> settingsSecurityActivityWords = [
+  'security',
+  'privacy',
+  'lockscreen',
+  'lock_screen',
+  'lock-screen',
+  'biometric',
+  'fingerprint',
+  'password',
+  'credential',
+  'encrypt',
+  'simlock',
+  'sim_lock',
+  'deviceadmin',
+  'device_admin',
+  'device-admin',
+];
+
 /// Screen words that mean payment, PIN or password territory.
 const List<String> blockedScreenKeywords = [
   'enter pin',
@@ -92,17 +114,27 @@ String? blockedScreenReason({
   required List<String> texts,
   required bool hasPasswordField,
   required AgentDenyListStore denyList,
+  List<String> selectedTexts = const [],
 }) {
   if (denyList.isBlocked(packageName)) {
     return 'That looks like a banking, payment or credential app, so I will not touch it.';
   }
-  final haystack = '${activity.toLowerCase()} ${texts.join(' ').toLowerCase()}';
-  if (packageName == 'com.android.settings' &&
-      (haystack.contains('security') ||
-          haystack.contains('lock screen') ||
-          haystack.contains('locksreen'))) {
-    return 'That is a security or lock-screen settings screen, so I stopped.';
+  if (packageName == 'com.android.settings') {
+    // The window class is the reliable signal. On a tablet the left pane
+    // also shows these rows on safe pages, so visible text is not enough.
+    final activityLower = activity.toLowerCase();
+    final selectedSecurity = selectedTexts.any((text) {
+      final lower = text.toLowerCase();
+      return lower.contains('security') ||
+          lower.contains('lock screen') ||
+          lower.contains('lockscreen');
+    });
+    if (selectedSecurity ||
+        settingsSecurityActivityWords.any(activityLower.contains)) {
+      return 'That is a security or lock-screen settings screen, so I stopped.';
+    }
   }
+  final haystack = '${activity.toLowerCase()} ${texts.join(' ').toLowerCase()}';
   if (hasPasswordField) {
     return 'That screen has a password field, so I stopped.';
   }

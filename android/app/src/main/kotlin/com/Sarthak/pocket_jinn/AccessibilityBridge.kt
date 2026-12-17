@@ -73,6 +73,46 @@ object AccessibilityBridge {
         when (call.method) {
             "isEnabled" -> result.success(isServiceEnabled(context))
 
+            "launchAppFresh" -> {
+                val packageName = call.argument<String>("packageName").orEmpty()
+                try {
+                    if (packageName.isBlank()) {
+                        throw IllegalArgumentException("Missing package name.")
+                    }
+                    val intent = context.packageManager
+                        .getLaunchIntentForPackage(packageName)
+                        ?: throw IllegalStateException("That app is not installed.")
+                    intent.addFlags(
+                        Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                            Intent.FLAG_ACTIVITY_NEW_TASK,
+                    )
+                    context.startActivity(intent)
+                    result.success(true)
+                } catch (error: Exception) {
+                    result.success(false)
+                }
+            }
+
+            "bringToFront" -> {
+                try {
+                    val intent = Intent(context, MainActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                        )
+                    }
+                    context.startActivity(intent)
+                    result.success(true)
+                } catch (error: Exception) {
+                    result.error(
+                        "BRING_FAILED",
+                        error.message ?: "The app could not come forward.",
+                        null,
+                    )
+                }
+            }
+
             "openAccessibilitySettings" -> {
                 try {
                     val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
@@ -137,8 +177,17 @@ object AccessibilityBridge {
             }
 
             "startTeach" -> {
-                JinnAccessibilityService.instance?.startTeachRecording()
-                result.success(true)
+                val service = JinnAccessibilityService.instance
+                if (service == null) {
+                    result.error(
+                        "SERVICE_OFF",
+                        "Screen control is not connected yet.",
+                        null,
+                    )
+                } else {
+                    service.startTeachRecording()
+                    result.success(true)
+                }
             }
 
             "stopTeach" -> {

@@ -19,9 +19,9 @@ import '../tools/app_skills/app_skill.dart';
 import '../widgets/app_button.dart';
 import '../widgets/app_card.dart';
 import '../widgets/app_confirm_dialog.dart';
+import '../widgets/app_prompt_dialog.dart';
 import '../widgets/app_scaffold.dart';
 import '../widgets/app_text.dart';
-import '../widgets/app_text_field.dart';
 import '../widgets/responsive_body.dart';
 import '../widgets/section_title.dart';
 
@@ -79,50 +79,17 @@ class _AppCapabilitiesScreenState extends State<AppCapabilitiesScreen> {
     List<(String, String)> fields,
   ) async {
     if (fields.isEmpty) return const <String, String>{};
-    final controllers = <String, TextEditingController>{
-      for (final field in fields) field.$1: TextEditingController(),
-    };
-    final result = await showDialog<Map<String, String>>(
+    return showDialog<Map<String, String>>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        scrollable: true,
-        title: AppText(title, role: AppTextRole.title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final field in fields) ...[
-              AppTextField(
-                controller: controllers[field.$1]!,
-                hintText: field.$2,
-              ),
-              const SizedBox(height: AppSpacing.small),
-            ],
-          ],
-        ),
-        actionsPadding: const EdgeInsets.all(AppSpacing.medium),
-        actions: [
-          AppButton(
-            label: 'Cancel',
-            isSecondary: true,
-            expand: false,
-            onPressed: () => Navigator.of(dialogContext).pop(),
-          ),
-          AppButton(
-            label: 'Run',
-            expand: false,
-            onPressed: () => Navigator.of(dialogContext).pop({
-              for (final field in fields)
-                field.$1: controllers[field.$1]!.text.trim(),
-            }),
-          ),
+      builder: (dialogContext) => AppPromptDialog(
+        title: title,
+        confirmLabel: 'Run',
+        fields: [
+          for (final field in fields)
+            AppPromptField(key: field.$1, hint: field.$2),
         ],
       ),
     );
-    for (final controller in controllers.values) {
-      controller.dispose();
-    }
-    return result;
   }
 
   /// Fields a curated action needs before it can run.
